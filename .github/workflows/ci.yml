@@ -26,7 +26,11 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v6
         with:
-          enable-cache: true
+          # Self-hosted: keep a persistent CI-only cache on the runner, separate
+          # from ~/.cache/uv, so local uv processes can't block it. No GitHub
+          # cache upload/prune needed since the cache stays on disk.
+          enable-cache: false
+          cache-local-path: ${{ runner.tool_cache }}/uv-cache
 
       - name: Install Python
         run: uv python install  # reads .python-version
