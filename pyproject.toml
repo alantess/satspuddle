@@ -1,0 +1,23 @@
+[project]
+name = "btcv2-impl"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Alan Tessier", email = "alantessier97@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "pytest>=9.2.0",
+    "rich>=15.0.0",
+]
+
+[project.scripts]
+btcv2-impl = "btc:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "btc"
