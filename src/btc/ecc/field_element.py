@@ -1,5 +1,6 @@
 import rich.repr
 
+from btc.ecc.constants import P
 from btc.utils.log import get_logger
 
 log = get_logger("field_element")
@@ -61,3 +62,12 @@ class FieldElement[T: (int)]:
         self._check_primes(value)
         num = (self.num * pow(value.num, self.prime - 2, self.prime)) % self.prime
         return self.__class__(num, self.prime)
+
+
+@rich.repr.auto
+class S256Field[T](FieldElement):
+    def __init__(self, num: T, prime: T = P) -> None:
+        super().__init__(num, prime)
+
+    def sqrt(self):
+        return self ** ((P + 1) // 4)
