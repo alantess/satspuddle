@@ -1,6 +1,6 @@
 import logging
 
-from rich.console import Console
+from rich.console import Console, ConsoleRenderable
 from rich.logging import RichHandler
 from rich.text import Text
 
@@ -14,12 +14,11 @@ class _ComponentHandler(RichHandler):
         self.component_name = f"[{component_name}]"
         self.setFormatter(logging.Formatter(fmt="%(message)s"))
 
-    def render_message(self, record, message):
-        return Text.assemble(
-            Text(self.component_name, style="bold white"),
-            " ",
-            super().render_message(record, message),
-        )
+    def render_message(self, record: logging.LogRecord, message: str) -> ConsoleRenderable:
+        rendered = super().render_message(record, message)
+        if not isinstance(rendered, Text):
+            return rendered
+        return Text.assemble(Text(self.component_name, style="bold white"), " ", rendered)
 
 
 def get_logger(component_name: str, level: str = "INFO") -> logging.Logger:
