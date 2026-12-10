@@ -26,11 +26,13 @@ class PrivateKey:
         self.point: S256Point = secret * G
 
     def hex(self) -> str:
-        return f"{self.secret:64d}"
+        return f"{self.secret:064x}"
 
     def sign(self, z: int) -> Signature:
         k = self.deterministic_k(z)
-        r = (k * G).x.num
+        point = k * G
+        assert point.x is not None
+        r = point.x.num
         k_ = pow(k, N - 2, N)
         s = (z + r * self.secret) * k_ % N
         if s > N // 2:
