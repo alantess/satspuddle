@@ -1,6 +1,8 @@
+"""Elements of a prime finite field F_p."""
+
 from typing import Self
 
-from btc.ecc.constants import P
+__all__ = ["FieldElement"]
 
 
 class FieldElement:
@@ -17,7 +19,11 @@ class FieldElement:
     def __repr__(self) -> str:
         return f"FieldElement({self.num}, {self.prime})"
 
-    def _check_primes(self, other: FieldElement) -> None:
+    def _new(self, num: int) -> Self:
+        """Build an element of the same field (and subclass) as self."""
+        return type(self)(num, self.prime)
+
+    def _check_same_field(self, other: FieldElement) -> None:
         if self.prime != other.prime:
             raise ValueError(f"{self} and {other} are not in the same field.")
 
@@ -29,47 +35,36 @@ class FieldElement:
     def __hash__(self) -> int:
         return hash((self.num, self.prime))
 
+    def __neg__(self) -> Self:
+        return self._new(-self.num % self.prime)
+
     def __add__(self, other: FieldElement) -> Self:
-        self._check_primes(other)
+        self._check_same_field(other)
         return self._new((self.num + other.num) % self.prime)
 
     def __sub__(self, other: FieldElement) -> Self:
-        self._check_primes(other)
+        self._check_same_field(other)
         return self._new((self.num - other.num) % self.prime)
 
     def __mul__(self, other: FieldElement) -> Self:
-        self._check_primes(other)
-        return self._new((self.num * other.num) % self.prime)
+        self._check_same_field(other)
+        return self._new(self.num * other.num % self.prime)
 
     def __rmul__(self, coefficient: int) -> Self:
-        return self._new((self.num * coefficient) % self.prime)
+        if not isinstance(coefficient, int):
+            return NotImplemented
+        return self._new(self.num * coefficient % self.prime)
 
     def __pow__(self, exponent: int) -> Self:
-        n = exponent % (self.prime - 1)
-        return self._new(pow(self.num, n, self.prime))
+        if self.num == 0:
+            if exponent < 0:
+                raise ZeroDivisionError(f"0 has no inverse in F_{self.prime}.")
+            return self._new(1 if exponent == 0 else 0)
+        # Fermat: a**(p-1) == 1 for a != 0, so the exponent can be reduced mod p-1.
+        return self._new(pow(self.num, exponent % (self.prime - 1), self.prime))
 
     def __truediv__(self, other: FieldElement) -> Self:
-        self._check_primes(other)
-        # Fermat's little theorem: 1/b = b**(p-2) mod p
-        inv = pow(other.num, self.prime - 2, self.prime)
-        return self._new((self.num * inv) % self.prime)
-
-    def _new(self, num: int) -> Self:
-        """Build an element of the same field (and subclass) as self."""
-        return type(self)(num, self.prime)
-
-
-class S256Field(FieldElement):
-    """An element of the secp256k1 base field F_P."""
-
-    __slots__ = ()
-
-    def __init__(self, num: int, prime: int = P) -> None:
-        super().__init__(num, prime)
-
-    def __repr__(self) -> str:
-        return f"S256Field(0x{self.num:064x})"
-
-    def sqrt(self) -> Self:
-        # P % 4 == 3, so a square root is a**((P + 1) / 4)
-        return self ** ((P + 1) // 4)
+        self._check_same_field(other)
+        if other.num == 0:
+            raise ZeroDivisionError(f"division by zero in F_{self.prime}.")
+        return self._new(self.num * pow(other.num, -1, self.prime) % self.prime)

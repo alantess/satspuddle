@@ -66,3 +66,23 @@ def test_add(x1, y1, x2, y2, x3, y3):
 def test_double(x1, y1, x3, y3):
     p = pt(x1, y1)
     assert p + p == pt(x3, y3)
+
+
+# --- negation / scalar multiplication ----------------------------------------
+
+
+def test_neg():
+    assert -pt(3, 7) == pt(3, -7)
+    assert -INF == INF
+
+
+def test_negative_scalar():
+    # 2 * (-1, 1) == (18, -77), so -2 * (-1, 1) == (18, 77)
+    assert -2 * pt(-1, 1) == pt(18, 77)
+
+
+def test_rmul_matches_addition():
+    # Over the reals the unused doubling past the top bit used to leave the
+    # integers (4 * (-1, 1)) and fail the float on-curve check.
+    p = pt(-1, 1)
+    assert 2 * p == p + p

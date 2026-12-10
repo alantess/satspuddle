@@ -2,9 +2,9 @@
 
 The curve is y**2 = x**3 + A*x + B over the finite field of order P.
 
-This module must stay a leaf (no imports from btc.ecc): field_element and
-point both import it, so importing either of them here creates a cycle.
-The generator point itself, G, is built in btc.ecc.point from GX and GY.
+This module must stay a leaf (no imports from btc.ecc): secp256k1 imports
+it, so importing from btc.ecc here creates a cycle. The generator point
+itself, G, is built in btc.ecc.secp256k1 from GX and GY.
 """
 
 from typing import Final

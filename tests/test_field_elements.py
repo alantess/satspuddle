@@ -91,3 +91,20 @@ def test_div(a, b, expected):
 def test_ops_on_different_primes_raise(op):
     with pytest.raises(ValueError):
         getattr(FieldElement(2, 31), op)(FieldElement(2, 37))
+
+
+def test_neg():
+    assert -fe(5) == fe(26)
+    assert -fe(0) == fe(0)
+
+
+def test_div_by_zero_raises():
+    with pytest.raises(ZeroDivisionError):
+        fe(3) / fe(0)
+
+
+def test_pow_of_zero():
+    assert fe(0) ** 0 == fe(1)
+    assert fe(0) ** (PRIME - 1) == fe(0)
+    with pytest.raises(ZeroDivisionError):
+        fe(0) ** -1

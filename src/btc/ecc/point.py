@@ -1,9 +1,11 @@
-from typing import Final, Self
+"""Points on a short Weierstrass curve y**2 = x**3 + a*x + b."""
 
-from btc.ecc.constants import GX, GY, A, B, N
-from btc.ecc.field_element import FieldElement, S256Field
-from btc.ecc.signature import Signature
+from typing import Self
+
+from btc.ecc.field_element import FieldElement
 from btc.utils.log import get_logger
+
+__all__ = ["Point"]
 
 log = get_logger("point")
 
@@ -45,22 +47,24 @@ class Point[T: (float, FieldElement)]:
         return f"{type(self).__name__}({coords}, {curve})"
 
     def _new(self, x: T | None, y: T | None) -> Self:
-        """Build a point on the same curve as self."""
+        """Build a point on the same curve (and subclass) as self."""
         return type(self)(x, y, self.a, self.b)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Point):
             return NotImplemented
-        return (
-            self.x == other.x
-            and self.y == other.y
-            and self.a == other.a
-            and self.b == other.b
-        )
+        return self.x == other.x and self.y == other.y and self.a == other.a and self.b == other.b
 
     __hash__ = None  # type: ignore[assignment]  # mutable and compared by value
 
+    def __neg__(self) -> Self:
+        if self.x is None or self.y is None:
+            return self
+        return self._new(self.x, -self.y)
+
     def __add__(self, other: Self) -> Self:
+        if not isinstance(other, Point):
+            return NotImplemented
         if self.a != other.a or self.b != other.b:
             raise ValueError(f"{self} and {other} are not on the same curve.")
 
@@ -78,7 +82,7 @@ class Point[T: (float, FieldElement)]:
             return self._new(x, y)
 
         # Same x, so P == -Q (vertical line), or a vertical tangent (y == 0)
-        if self.y != other.y or self.y == 0 * self.x:
+        if self.y != other.y or self.y == 0 * self.y:
             log.debug("%s + %s is the point at infinity", self, other)
             return self._new(None, None)
 
@@ -90,66 +94,17 @@ class Point[T: (float, FieldElement)]:
 
     def __rmul__(self, coefficient: int) -> Self:
         """Scalar multiplication by double-and-add."""
-        coef = coefficient
+        if not isinstance(coefficient, int):
+            return NotImplemented
+        if coefficient < 0:
+            return -((-coefficient) * self)
+
         current = self
         result = self._new(None, None)
-        while coef:
-            if coef & 1:
+        while coefficient:
+            if coefficient & 1:
                 result += current
-            current += current
-            coef >>= 1
+            coefficient >>= 1
+            if coefficient:  # skip the doubling after the top bit; it's never used
+                current += current
         return result
-
-
-class S256Point(Point[FieldElement]):
-    """A point on secp256k1."""
-
-    def __init__(
-        self,
-        x: int | FieldElement,
-        y: int | FieldElement,
-    ) -> None:
-        if isinstance(x, int):
-            x = S256Field(x)
-        if isinstance(y, int):
-            y = S256Field(y)
-        super().__init__(x, y, S256Field(A), S256Field(B))
-
-    def __repr__(self) -> str:
-        if self.x is None or self.y is None:
-            return "S256Point(infinity)"
-        return f"S256Point(0x{self.x.num:064x}, 0x{self.y.num:064x})"
-
-    def _new(self, x: FieldElement | None, y: FieldElement | None) -> Self:
-        return type(self)(x, y)
-
-    def __rmul__(self, coefficient: int) -> Self:
-        # nG = O, so the scalar can be reduced mod N first.
-        return super().__rmul__(coefficient % N)
-
-    def verify(self, z: int, sig: Signature) -> bool:
-        """Check that sig signs the message hash z for this public key."""
-        # Fermat's little theorem: 1/s = s**(N-2) mod N
-        s_inv = pow(sig.s, N - 2, N)
-        u = z * s_inv % N
-        v = sig.r * s_inv % N
-        total = u * G + v * self
-        if total.x is None:
-            log.debug("verify: u*G + v*P is the point at infinity")
-            return False
-        return total.x.num == sig.r
-
-    def sec(self, compressed: bool = True):
-        if compressed:
-            prefix = b"\x02" if self.y.num % 2 == 0 else b"\x03"
-            return prefix + self.x.num.to_bytes(32, "big")
-        else:
-            return (
-                b"\x04"
-                + self.x.num.to_bytes(32, "big")
-                + self.y.num.to_bytes(32, "big")
-            )
-
-
-G: Final[S256Point] = S256Point(GX, GY)
-"""The secp256k1 base point."""
