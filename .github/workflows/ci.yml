@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 (Node 24)
         with:
           # Self-hosted: keep a persistent CI-only cache on the runner, separate
           # from ~/.cache/uv, so local uv processes can't block it. No GitHub
@@ -39,4 +39,30 @@ jobs:
         run: uv sync --locked
 
       - name: Run tests
-        run: uv run pytest -v
+        # Explicit bash gives `-eo pipefail`, so a pytest failure still fails
+        # the step even though its output is piped through tee.
+        shell: bash
+        run: |
+          mkdir -p reports
+          uv run pytest -v -ra --junitxml=reports/junit.xml 2>&1 | tee reports/pytest.log
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Keep a copy of the logs on the runner
+        # actions/checkout wipes untracked files in the workspace on the next
+        # run, so copy the logs somewhere outside it. Prune copies older than 30 days.
+        if: always()
+        shell: bash
+        run: |
+          dest="$HOME/ci-logs/${GITHUB_REPOSITORY#*/}/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p "$dest"
+          cp -r reports/. "$dest"/ 2>/dev/null || true
+          find "$HOME/ci-logs/${GITHUB_REPOSITORY#*/}" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
+          echo "Logs saved on runner at $dest"
