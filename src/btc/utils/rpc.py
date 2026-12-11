@@ -1,0 +1,121 @@
+"""Async JSON-RPC client for a Bitcoin Core node.
+
+Authentication uses either an explicit user + password file, or the node's
+cookie file when neither is set.
+
+Environment variables read by ``RPCConfig.from_env``:
+    BTC_RPC_HOST           node host (default 127.0.0.1)
+    BTC_RPC_PORT           node RPC port (default 8332)
+    BTC_RPC_USER           RPC username; requires BTC_RPC_PASSWORD_FILE
+    BTC_RPC_PASSWORD_FILE  path to a file holding the RPC password
+    BTC_RPC_COOKIE_FILE    path to the node's .cookie (default ~/.bitcoin/.cookie)
+
+Example:
+    async with AsyncBitcoinRPC(RPCConfig.from_env()) as rpc:
+        height = await rpc.call("getblockcount")
+        block_hash = await rpc.call("getblockhash", height)
+"""
+
+import itertools
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from time import perf_counter
+from typing import Any, Self
+
+import anyio
+import httpx
+
+from btc.utils.log import get_logger
+
+log = get_logger("btc_rpc")
+
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8332
+DEFAULT_COOKIE_FILE = Path("~/.bitcoin/.cookie")
+
+
+class RPCError(Exception):
+    """An error returned by the node in a JSON-RPC response."""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(f"RPC error {code}: {message}")
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True, slots=True)
+class RPCConfig:
+    host: str = DEFAULT_HOST
+    port: int = DEFAULT_PORT
+    user: str | None = None
+    password_file: Path | None = None
+    cookie_file: Path = field(default_factory=lambda: DEFAULT_COOKIE_FILE.expanduser())
+
+    @classmethod
+    def from_env(cls) -> Self:
+        password_file = os.getenv("BTC_RPC_PASSWORD_FILE")
+        cookie_file = os.getenv("BTC_RPC_COOKIE_FILE")
+        return cls(
+            host=os.getenv("BTC_RPC_HOST", DEFAULT_HOST),
+            port=int(os.getenv("BTC_RPC_PORT", DEFAULT_PORT)),
+            user=os.getenv("BTC_RPC_USER"),
+            password_file=Path(password_file).expanduser() if password_file else None,
+            cookie_file=Path(cookie_file or DEFAULT_COOKIE_FILE).expanduser(),
+        )
+
+    @property
+    def url(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+    def auth(self) -> tuple[str, str]:
+        """Return (user, password), from user + password file if set, else the cookie file."""
+        if self.user and self.password_file:
+            return self.user, self.password_file.read_text().strip()
+        if self.user or self.password_file:
+            raise ValueError("BTC_RPC_USER and BTC_RPC_PASSWORD_FILE must be set together")
+        user, password = self.cookie_file.read_text().strip().split(":", 1)
+        return user, password
+
+
+class AsyncBitcoinRPC:
+    def __init__(self, cfg: RPCConfig, max_concurrency: int = 8, timeout: float = 30) -> None:
+        self._client = httpx.AsyncClient(base_url=cfg.url, auth=cfg.auth(), timeout=timeout)
+        self._limiter = anyio.CapacityLimiter(max_concurrency)
+        self._ids = itertools.count()
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def call(self, method: str, *params: Any) -> Any:
+        start_time = perf_counter()
+        payload = {
+            "jsonrpc": "2.0",
+            "id": next(self._ids),
+            "method": method,
+            "params": list(params),
+        }
+        async with self._limiter:
+            r = await self._client.post("/", json=payload)
+
+        if r.status_code == httpx.codes.UNAUTHORIZED:
+            log.error("RPC auth failed")
+            raise PermissionError("RPC auth failed")
+
+        try:
+            body = r.json()
+        except ValueError:
+            r.raise_for_status()
+            raise
+
+        if error := body.get("error"):
+            log.error("RPC %s failed: %s (code %s)", method, error["message"], error["code"])
+            raise RPCError(error["code"], error["message"])
+        log.debug(f"Called: {method} -> {body['result']} | ({perf_counter() - start_time:.4f}s)")
+        return body["result"]
