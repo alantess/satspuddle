@@ -9,7 +9,7 @@ itself, G, is built in btc.ecc.secp256k1 from GX and GY.
 
 from typing import Final
 
-__all__ = ["A", "B", "GX", "GY", "N", "P"]
+__all__ = ["GX", "GY", "A", "B", "N", "P"]
 
 A: Final[int] = 0
 """Curve coefficient a."""

@@ -2,7 +2,7 @@
 
 from typing import BinaryIO, Final
 
-__all__ = ["little_endian_to_int", "int_to_little_endian", "read_varint", "encode_varint"]
+__all__ = ["encode_varint", "int_to_little_endian", "little_endian_to_int", "read_varint"]
 
 _VARINT_FORMS: Final[dict[int, tuple[int, int]]] = {
     0xFD: (2, 0xFD),

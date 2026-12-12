@@ -2,7 +2,7 @@
 
 import hashlib
 
-__all__ = ["sha256", "double_sha256", "hash160"]
+__all__ = ["double_sha256", "hash160", "sha256"]
 
 
 def sha256(data: bytes) -> bytes:

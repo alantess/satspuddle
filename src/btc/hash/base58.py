@@ -4,7 +4,7 @@ from typing import Final
 
 from btc.hash.hashes import double_sha256
 
-__all__ = ["BASE58_ALPHABET", "encode", "decode", "encode_checksum", "decode_checksum"]
+__all__ = ["BASE58_ALPHABET", "decode", "decode_checksum", "encode", "encode_checksum"]
 
 BASE58_ALPHABET: Final[str] = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 """Bitcoin's alphabet: alphanumerics without 0, O, I and l, which are easy to confuse."""

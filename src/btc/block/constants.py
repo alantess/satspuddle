@@ -2,7 +2,7 @@
 
 from typing import Final
 
-__all__ = ["TWO_WEEKS", "MAX_TARGET"]
+__all__ = ["MAX_TARGET", "TWO_WEEKS"]
 
 TWO_WEEKS: Final[int] = 60 * 60 * 24 * 14
 """Target duration of a 2016-block difficulty period, in seconds."""
