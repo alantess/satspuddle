@@ -39,7 +39,7 @@ def test_eq_and_ne():
     a, b = pt(3, 7), pt(18, 77)
     assert a != b
     assert a == pt(3, 7)
-    assert not a != a
+    assert not a != a  # noqa: SIM202, PLR0124 -- exercises __ne__
 
 
 # --- addition ----------------------------------------------------------------

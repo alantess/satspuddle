@@ -1,7 +1,8 @@
 """Transaction data model, laid out as in the serialized format."""
 
 from dataclasses import dataclass
-from typing import ClassVar
+from io import BytesIO
+from typing import BinaryIO, ClassVar
 
 from btc.hash.hashes import double_sha256
 from btc.tx.constants import (
@@ -11,6 +12,7 @@ from btc.tx.constants import (
     NULL_OUTPOINT_TXID,
     SEQUENCE_FINAL,
 )
+from btc.utils.log import get_logger
 
 __all__ = ["CoinbaseInput", "Outpoint", "Transaction", "TxIn", "TxOut"]
 
@@ -19,6 +21,17 @@ TXID_SIZE = 32
 INT32 = (-(2**31), 2**31 - 1)
 UINT32 = (0, 2**32 - 1)
 INT64 = (-(2**63), 2**63 - 1)
+
+log = get_logger("tx")
+
+
+def read(stream: BinaryIO, n: int) -> bytes:
+    data = stream.read(n)
+    if len(data) != n:
+        err = f"Wanted {n} bytes, but got {len(data)}"
+        log.error(err)
+        raise ValueError(err)
+    return data
 
 
 def _check_range(name: str, value: int, bounds: tuple[int, int]) -> None:
@@ -50,9 +63,17 @@ NULL_OUTPOINT = Outpoint(NULL_OUTPOINT_TXID, NULL_OUTPOINT_INDEX)
 
 @dataclass(frozen=True, slots=True)
 class TxIn:
+    """An input spending an earlier output.
+
+    ``witness`` is the input's witness stack (Bitcoin Core's ``CTxIn::scriptWitness``):
+    empty for a legacy input. Like in Core, it is not serialized with the input but by
+    the transaction, after all the outputs.
+    """
+
     previous_output: Outpoint
     script_sig: bytes
     sequence: int = SEQUENCE_FINAL  # uint32_t
+    witness: tuple[bytes, ...] = ()
 
     def __post_init__(self) -> None:
         if self.previous_output.is_null:
@@ -74,6 +95,8 @@ class CoinbaseInput:
 
     coinbase: bytes
     sequence: int = SEQUENCE_FINAL  # uint32_t
+    # In a block with SegWit transactions, one 32-byte item: the witness reserved value.
+    witness: tuple[bytes, ...] = ()
 
     def __post_init__(self) -> None:
         if not COINBASE_SCRIPT_MIN_SIZE <= len(self.coinbase) <= COINBASE_SCRIPT_MAX_SIZE:
@@ -132,6 +155,11 @@ class Transaction:
     @property
     def tx_out_count(self) -> int:
         return len(self.outputs)
+
+    @property
+    def has_witness(self) -> bool:
+        """True if any input has witness data, so the SegWit format must be used."""
+        return any(tx_in.witness for tx_in in self.inputs)
 
     @property
     def is_coinbase(self) -> bool:

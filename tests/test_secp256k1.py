@@ -87,8 +87,10 @@ def test_verify_rejects_out_of_range(r, s):
         (
             5000,
             False,
-            "04ffe558e388852f0120e46af2d1b370f85854a8eb0841811ece0e3e03d282d57c"
-            "315dc72890a4f10a1481c031b03b351b0dc79901ca18a00cf009dbdb157a1d10",
+            (
+                "04ffe558e388852f0120e46af2d1b370f85854a8eb0841811ece0e3e03d282d57c"
+                "315dc72890a4f10a1481c031b03b351b0dc79901ca18a00cf009dbdb157a1d10"
+            ),
         ),
         (
             5001,

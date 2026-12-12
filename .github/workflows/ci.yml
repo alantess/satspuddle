@@ -14,6 +14,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  format:
+    name: Format
+    runs-on: self-hosted
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 (Node 24)
+        with:
+          enable-cache: false
+          cache-local-path: ${{ runner.tool_cache }}/uv-cache
+
+      - name: Install Python
+        run: uv python install  # reads .python-version
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Check formatting
+        # --diff prints the changes `ruff format` would make, so the log shows what to fix.
+        run: uv run ruff format --check --diff .
+
   test:
     name: Tests
     runs-on: self-hosted

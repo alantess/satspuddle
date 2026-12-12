@@ -36,7 +36,7 @@ def test_eq_and_ne():
     a, b, c = fe(2), fe(2), fe(15)
     assert a == b
     assert a != c
-    assert not a != b
+    assert not a != b  # noqa: SIM202 -- exercises __ne__
 
 
 def test_ne_different_primes():
