@@ -9,6 +9,7 @@ Environment variables read by ``RPCConfig.from_env``:
     BTC_RPC_USER           RPC username; requires BTC_RPC_PASSWORD_FILE
     BTC_RPC_PASSWORD_FILE  path to a file holding the RPC password
     BTC_RPC_COOKIE_FILE    path to the node's .cookie (default ~/.bitcoin/.cookie)
+    BTC_RPC_MAX_CONCURRENCY  most calls one client sends at once (default 32)
 
 Example:
     async with AsyncBitcoinRPC(RPCConfig.from_env()) as rpc:
@@ -33,6 +34,10 @@ log = get_logger("btc_rpc")
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8332
 DEFAULT_COOKIE_FILE = Path("~/.bitcoin/.cookie")
+# Most calls one client has in flight. The limit that matters is the node's: by default
+# it runs 16 calls at once (rpcthreads) and queues 64 more (rpcworkqueue), and answers
+# HTTP 503 past those 80. Measured against our node, throughput levels off from 32.
+DEFAULT_MAX_CONCURRENCY = 32
 
 
 class RPCError(Exception):
@@ -51,6 +56,11 @@ class RPCConfig:
     user: str | None = None
     password_file: Path | None = None
     cookie_file: Path = field(default_factory=lambda: DEFAULT_COOKIE_FILE.expanduser())
+    max_concurrency: int = DEFAULT_MAX_CONCURRENCY
+
+    def __post_init__(self) -> None:
+        if self.max_concurrency < 1:
+            raise ValueError(f"max_concurrency must be at least 1, got {self.max_concurrency}")
 
     @classmethod
     def from_env(cls) -> Self:
@@ -62,6 +72,7 @@ class RPCConfig:
             user=os.getenv("BTC_RPC_USER"),
             password_file=Path(password_file).expanduser() if password_file else None,
             cookie_file=Path(cookie_file or DEFAULT_COOKIE_FILE).expanduser(),
+            max_concurrency=int(os.getenv("BTC_RPC_MAX_CONCURRENCY", DEFAULT_MAX_CONCURRENCY)),
         )
 
     @property
@@ -79,9 +90,13 @@ class RPCConfig:
 
 
 class AsyncBitcoinRPC:
-    def __init__(self, cfg: RPCConfig, max_concurrency: int = 8, timeout: float = 30) -> None:
+    def __init__(
+        self, cfg: RPCConfig, max_concurrency: int | None = None, timeout: float = 30
+    ) -> None:
+        """``max_concurrency`` overrides ``cfg.max_concurrency`` for this client."""
+        self.cfg = cfg
         self._client = httpx.AsyncClient(base_url=cfg.url, auth=cfg.auth(), timeout=timeout)
-        self._limiter = anyio.CapacityLimiter(max_concurrency)
+        self._limiter = anyio.CapacityLimiter(max_concurrency or cfg.max_concurrency)
         self._ids = itertools.count()
 
     async def __aenter__(self) -> Self:

@@ -25,3 +25,31 @@ async def test_getblockcount() -> None:
 
     assert isinstance(height, int)
     assert height > 0
+
+
+# --- configuration (no node needed) --------------------------------------------
+
+
+def test_max_concurrency_defaults_to_32(monkeypatch):
+    monkeypatch.delenv("BTC_RPC_MAX_CONCURRENCY", raising=False)
+    assert RPCConfig.from_env().max_concurrency == 32
+
+
+def test_max_concurrency_from_env(monkeypatch):
+    monkeypatch.setenv("BTC_RPC_MAX_CONCURRENCY", "8")
+    assert RPCConfig.from_env().max_concurrency == 8
+
+
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_max_concurrency_must_be_positive(monkeypatch, value):
+    monkeypatch.setenv("BTC_RPC_MAX_CONCURRENCY", value)
+    with pytest.raises(ValueError, match="at least 1"):
+        RPCConfig.from_env()
+
+
+def test_client_uses_config_concurrency_unless_overridden(tmp_path):
+    cookie = tmp_path / ".cookie"
+    cookie.write_text("user:pass")
+    cfg = RPCConfig(cookie_file=cookie, max_concurrency=5)
+    assert AsyncBitcoinRPC(cfg)._limiter.total_tokens == 5
+    assert AsyncBitcoinRPC(cfg, max_concurrency=12)._limiter.total_tokens == 12

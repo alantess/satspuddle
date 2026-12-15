@@ -2,6 +2,7 @@ from dataclasses import replace
 from io import BytesIO
 from typing import BinaryIO
 
+from btc.script.script import Script
 from btc.tx.constants import SEGWIT_FLAG, SEGWIT_MARKER
 from btc.tx.transaction import CoinbaseInput, Outpoint, Transaction, TxIn, TxOut
 from btc.utils.encoding import little_endian_to_int, read_varint
@@ -25,12 +26,12 @@ def parse_input(stream: BinaryIO) -> TxIn | CoinbaseInput:
     sequence = little_endian_to_int(read(stream, 4))
     if outpoint.is_null:
         return CoinbaseInput(script, sequence)
-    return TxIn(outpoint, script, sequence)
+    return TxIn(outpoint, Script(script), sequence)
 
 
 def parse_output(stream: BinaryIO) -> TxOut:
     value = int.from_bytes((read(stream, 8)), "little", signed=True)
-    return TxOut(value, read(stream, read_varint(stream)))
+    return TxOut(value, Script(read(stream, read_varint(stream))))
 
 
 def parse_witness(stream: BinaryIO) -> tuple[bytes, ...]:

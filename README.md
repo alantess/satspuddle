@@ -20,6 +20,7 @@ Parsed transactions are checked field by field against a live Bitcoin Core node.
   | `BTC_RPC_USER` | | RPC username; set together with `BTC_RPC_PASSWORD_FILE` |
   | `BTC_RPC_PASSWORD_FILE` | | file holding the RPC password |
   | `BTC_RPC_COOKIE_FILE` | `~/.bitcoin/.cookie` | used when no user and password file are set |
+  | `BTC_RPC_MAX_CONCURRENCY` | `32` | most calls one client sends at once; keep it under the node's limit, 80 by default (`rpcthreads` + `rpcworkqueue`) |
 
 ```bash
 uv sync                                  # install dependencies

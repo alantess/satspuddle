@@ -70,3 +70,20 @@ def test_cache_clear():
 def test_rejects_zero_maxsize():
     with pytest.raises(ValueError):
         async_lru_cache(maxsize=0)
+
+
+def test_key_function_decides_what_is_cached_together():
+    calls: list[tuple[int, str]] = []
+
+    @async_lru_cache(maxsize=4, key=lambda x, via="": x)  # `via` is not part of the key
+    async def fetch(x: int, via: str = "") -> int:
+        calls.append((x, via))
+        return x * 10
+
+    async def main():
+        assert await fetch(1, via="a") == 10
+        assert await fetch(1, via="b") == 10  # same key: cached
+        assert await fetch(2, via="a") == 20
+
+    anyio.run(main)
+    assert calls == [(1, "a"), (2, "a")]
