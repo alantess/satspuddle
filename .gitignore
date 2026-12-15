@@ -221,3 +221,7 @@ __marimo__/
 
 # CI test logs
 reports/
+
+# Benchmark results (CI keeps the history on the gh-pages branch)
+.benchmarks/
+benchmark.json

@@ -91,3 +91,46 @@ jobs:
           cp -r reports/. "$dest"/ 2>/dev/null || true
           find "$HOME/ci-logs/${GITHUB_REPOSITORY#*/}" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
           echo "Logs saved on runner at $dest"
+
+  benchmark:
+    name: Benchmarks
+    runs-on: self-hosted  # next to the node, so fetch timings aren't network noise
+    timeout-minutes: 10
+    needs: test
+    # Not on pull requests: this job pushes to the gh-pages branch.
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: write  # push results to gh-pages, comment on commits
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 (Node 24)
+        with:
+          enable-cache: false
+          cache-local-path: ${{ runner.tool_cache }}/uv-cache
+
+      - name: Install Python
+        run: uv python install  # reads .python-version
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run benchmarks
+        run: uv run pytest benchmarks/ --benchmark-json=benchmark.json
+
+      - name: Store results and compare with the previous run
+        uses: benchmark-action/github-action-benchmark@4322e5726e6334590d251fc4f92bec0efafc45dc # v1.22.2
+        with:
+          name: btcv2_impl benchmarks
+          tool: pytest
+          output-file-path: benchmark.json
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          auto-push: true  # history goes to gh-pages: dev/bench/data.js and index.html
+          # Fetch timings vary ~20% run to run; alert only on clearer regressions.
+          alert-threshold: "130%"
+          comment-on-alert: true
+          fail-on-alert: false
+          summary-always: true  # results table on the run's summary page
