@@ -40,6 +40,18 @@ async def get_raw_transaction(
         return await own_rpc.call("getrawtransaction", txid)
 
 
+@async_lru_cache(maxsize=CACHE_SIZE, key=_cache_key)
+async def get_parsed_transaction(
+    txid: str, cfg: RPCConfig | None = None, rpc: AsyncBitcoinRPC | None = None
+) -> Transaction:
+    """Return ``txid`` parsed into a ``Transaction``, cached so a hit skips parsing too.
+
+    Same arguments as ``get_raw_transaction``. Transactions are immutable, so sharing
+    one object through the cache is safe.
+    """
+    return parse_transaction(await get_raw_transaction(txid, cfg, rpc))
+
+
 @async_lru_cache(maxsize=CACHE_SIZE)
 async def get_transaction(txid: str, cfg: RPCConfig | None = None) -> dict[str, Any]:
     """Return ``txid`` decoded by the node: version, inputs, outputs, scripts, amounts.
@@ -56,7 +68,8 @@ async def prev_outputs(tx: Transaction, cfg: RPCConfig | None = None) -> list[Tx
 
     The previous transactions are fetched concurrently over one connection (at most
     the client's ``max_concurrency`` calls at a time), each one once even when several
-    inputs spend its outputs, and through the cache.
+    inputs spend its outputs, and through the cache; the connection is only opened if
+    one of them isn't cached.
     """
     if tx.is_coinbase:
         raise ValueError("a coinbase transaction spends no outputs")
@@ -66,8 +79,7 @@ async def prev_outputs(tx: Transaction, cfg: RPCConfig | None = None) -> list[Tx
     async with AsyncBitcoinRPC(cfg or RPCConfig.from_env()) as rpc:
 
         async def fetch(txid: bytes) -> None:
-            raw = await get_raw_transaction(txid[::-1].hex(), rpc=rpc)  # display order
-            prev_txs[txid] = parse_transaction(raw)
+            prev_txs[txid] = await get_parsed_transaction(txid[::-1].hex(), rpc=rpc)
 
         async with anyio.create_task_group() as tg:
             for txid in {tx_in.previous_output.txid for tx_in in tx.inputs}:

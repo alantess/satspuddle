@@ -13,7 +13,7 @@ import anyio
 import httpx
 import pytest
 
-from btc.tx.fetch import input_values, prev_outputs
+from btc.tx.fetch import get_parsed_transaction, get_raw_transaction, input_values, prev_outputs
 from btc.tx.parser import parse_transaction
 from btc.tx.transaction import CoinbaseInput, TxIn
 from btc.utils.encoding import encode_varint
@@ -315,3 +315,11 @@ def test_prev_outputs_match_node(txid):
         (round(vin["prevout"]["value"] * 100_000_000), vin["prevout"]["scriptPubKey"]["hex"])
         for vin in ref["vin"]
     ]
+
+
+def test_parsed_transactions_are_cached_and_match_the_raw_bytes():
+    txid = next(iter(TXIDS))
+    first = anyio.run(get_parsed_transaction, txid)
+    assert anyio.run(get_parsed_transaction, txid) is first  # second call: from the cache
+    assert first == parse_transaction(anyio.run(get_raw_transaction, txid))
+    assert first.id() == txid

@@ -3,6 +3,7 @@
 Never skips: without credentials or a reachable node, it fails.
 """
 
+import anyio
 import httpx
 import pytest
 
@@ -53,3 +54,16 @@ def test_client_uses_config_concurrency_unless_overridden(tmp_path):
     cfg = RPCConfig(cookie_file=cookie, max_concurrency=5)
     assert AsyncBitcoinRPC(cfg)._limiter.total_tokens == 5
     assert AsyncBitcoinRPC(cfg, max_concurrency=12)._limiter.total_tokens == 12
+
+
+def test_client_opens_its_connection_on_first_call(tmp_path):
+    cookie = tmp_path / ".cookie"
+    cookie.write_text("user:pass")
+    rpc = AsyncBitcoinRPC(RPCConfig(cookie_file=cookie))
+    assert rpc._client is None  # nothing created yet: may never be needed
+    anyio.run(rpc.aclose)  # closing an unused client is fine
+
+
+def test_client_reads_credentials_up_front(tmp_path):
+    with pytest.raises(OSError):
+        AsyncBitcoinRPC(RPCConfig(cookie_file=tmp_path / "missing"))

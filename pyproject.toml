@@ -24,10 +24,14 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "btc"
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]  # benchmarks/ runs separately: uv run pytest benchmarks/
+
 [tool.ruff]
 line-length = 100
 
 [dependency-groups]
 dev = [
+    "pytest-benchmark>=5.3.1",
     "ruff>=0.17.7",
 ]
