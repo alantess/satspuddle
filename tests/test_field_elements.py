@@ -1,6 +1,8 @@
-"""Finite field element tests.
+"""Tests for finite field elements, over F_31 unless stated otherwise.
 
-All tests use the prime field F_31 unless stated otherwise.
+Typical usage example:
+
+    uv run pytest tests/test_field_elements.py
 """
 
 import pytest
@@ -11,7 +13,6 @@ PRIME = 31
 
 
 def fe(num: int) -> FieldElement:
-    """Build an element of F_31."""
     return FieldElement(num, PRIME)
 
 

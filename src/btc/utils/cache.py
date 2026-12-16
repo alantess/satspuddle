@@ -1,7 +1,14 @@
-"""An LRU cache for async functions.
+"""An LRU cache decorator for async functions.
 
-``functools.lru_cache`` caches the coroutine object an ``async def`` returns, which
-can only be awaited once; this caches the awaited result instead.
+functools.lru_cache would cache the coroutine object, which can only be awaited once;
+this caches the awaited result instead.
+
+Typical usage example:
+
+    @async_lru_cache(maxsize=1024, key=lambda txid, rpc=None: txid)
+    async def fetch(txid, rpc=None): ...
+
+    fetch.cache_clear()
 """
 
 import functools
@@ -13,12 +20,12 @@ def async_lru_cache[**P, R](
     maxsize: int = 128,
     key: Callable[..., Hashable] | None = None,
 ) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
-    """Cache up to ``maxsize`` results of an async function, evicting the least recently used.
+    """Cache an async function's results, evicting the least recently used.
 
-    The cache key is built from all the arguments, which must then be hashable; or, if
-    given, by ``key``, called with the same arguments as the function. Exceptions are not
-    cached. Concurrent calls with the same key that both miss each run the function; the
-    last result to finish is kept.
+    Args:
+        maxsize: The most results kept.
+        key: Builds the cache key from the call's arguments; by default all of them,
+            which must then be hashable.
     """
     if maxsize < 1:
         raise ValueError("maxsize must be at least 1")
@@ -32,6 +39,7 @@ def async_lru_cache[**P, R](
             if k in cache:
                 cache.move_to_end(k)
                 return cache[k]
+            # Exceptions aren't cached; concurrent misses on one key each run fn.
             result = await fn(*args, **kwargs)
             cache[k] = result
             if len(cache) > maxsize:

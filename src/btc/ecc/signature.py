@@ -1,4 +1,13 @@
-"""ECDSA signatures and their DER serialization."""
+"""ECDSA signatures and their strict DER serialization (BIP 66).
+
+In a script_sig, a signature is followed by a one-byte sighash type that is not part
+of the DER encoding: strip it before parsing.
+
+Typical usage example:
+
+    sig = Signature.parse(der)
+    sig.der() == der
+"""
 
 from typing import Final, Self
 
@@ -15,7 +24,7 @@ _MAX_DER_LEN: Final = 72
 
 
 def _encode_int(n: int) -> bytes:
-    """A DER INTEGER: tag, length, then minimal big-endian two's complement."""
+    """Encode n as a DER INTEGER: tag, length, minimal big-endian two's complement."""
     if not 0 <= n < 2**256:
         raise ValueError(f"signature value out of range [0, 2**256): {n}")
     body = n.to_bytes(32, "big").lstrip(b"\x00")
@@ -27,7 +36,7 @@ def _encode_int(n: int) -> bytes:
 
 
 def _decode_int(der: bytes, offset: int) -> tuple[int, int]:
-    """Read the DER INTEGER at offset. Returns (value, offset just past it)."""
+    """Read the DER INTEGER at offset, returning (value, offset just past it)."""
     if offset + 2 > len(der) or der[offset] != _INTEGER:
         raise ValueError(f"expected an INTEGER tag (0x02) at byte {offset}.")
     length = der[offset + 1]
@@ -44,7 +53,12 @@ def _decode_int(der: bytes, offset: int) -> tuple[int, int]:
 
 
 class Signature:
-    """An ECDSA signature (r, s) over secp256k1."""
+    """An ECDSA signature over secp256k1.
+
+    Attributes:
+        r: The x coordinate of the nonce point, mod N.
+        s: The signature proof, mod N.
+    """
 
     __slots__ = ("r", "s")
 
@@ -64,19 +78,16 @@ class Signature:
         return hash((self.r, self.s))
 
     def der(self) -> bytes:
-        """Serialize as DER: 0x30 <len> 0x02 <len> <r> 0x02 <len> <s>.
-
-        This is the bare signature. In a transaction's scriptSig it is followed
-        by a one-byte sighash type, which is not part of the DER encoding.
-        """
+        """Serialize as DER: 0x30 <len> 0x02 <len> <r> 0x02 <len> <s>."""
         body = _encode_int(self.r) + _encode_int(self.s)
         return bytes((_SEQUENCE, len(body))) + body
 
     @classmethod
     def parse(cls, der: bytes) -> Self:
-        """Parse a strict DER signature (BIP 66 rules), raising ValueError otherwise.
+        """Parse a strict DER signature (BIP 66).
 
-        Pass the bare signature: strip a scriptSig's trailing sighash byte first.
+        Args:
+            der: The bare signature, without a script_sig's trailing sighash byte.
         """
         if not _MIN_DER_LEN <= len(der) <= _MAX_DER_LEN:
             raise ValueError(f"DER signature must be 8-72 bytes, got {len(der)}.")

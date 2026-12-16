@@ -1,7 +1,10 @@
-"""Elliptic curve point tests over the integers.
+"""Tests for elliptic curve points over the integers, on y^2 = x^3 + 5x + 7.
 
-All tests use the curve y^2 = x^3 + 5x + 7 with plain int coordinates.
 Finite field curves are covered in test_ecc.py.
+
+Typical usage example:
+
+    uv run pytest tests/test_point.py
 """
 
 import pytest
@@ -14,7 +17,6 @@ INF = Point(None, None, A, B)
 
 
 def pt(x: int | None, y: int | None) -> Point:
-    """Build a point on y^2 = x^3 + 5x + 7 (None, None -> infinity)."""
     return Point(x, y, A, B)
 
 

@@ -1,7 +1,11 @@
-"""Elliptic curve tests over finite fields.
+"""Tests for elliptic curve points over finite fields.
 
-Most tests use the curve y^2 = x^3 + 7 over F_223 (same shape as secp256k1,
-small enough to check by hand). The last tests run on secp256k1 itself.
+Most use y^2 = x^3 + 7 over F_223 (same shape as secp256k1, small enough to check
+by hand); the last ones run on secp256k1 itself.
+
+Typical usage example:
+
+    uv run pytest tests/test_ecc.py
 """
 
 import pytest

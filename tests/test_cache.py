@@ -1,3 +1,10 @@
+"""Tests for async_lru_cache: hits, LRU eviction, exceptions, clearing and keys.
+
+Typical usage example:
+
+    uv run pytest tests/test_cache.py
+"""
+
 import anyio
 import pytest
 

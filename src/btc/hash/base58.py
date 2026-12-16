@@ -1,4 +1,13 @@
-"""Base58 and Base58Check encoding, as used for legacy Bitcoin addresses and WIF keys."""
+"""Base58 and Base58Check encoding, used by legacy addresses and WIF private keys.
+
+Base58Check appends a 4-byte double-SHA-256 checksum before encoding, so a mistyped
+string fails to decode.
+
+Typical usage example:
+
+    address = encode_checksum(version + pubkey_hash)
+    payload = decode_checksum(address)  # version + pubkey_hash, checksum verified
+"""
 
 from typing import Final
 
@@ -16,7 +25,7 @@ _INDEX: Final[dict[str, int]] = {c: i for i, c in enumerate(BASE58_ALPHABET)}
 
 
 def encode(data: bytes) -> str:
-    """Encode bytes as Base58. Each leading zero byte becomes a leading '1'."""
+    """Encode bytes as Base58, each leading zero byte as a leading '1'."""
     stripped = data.lstrip(b"\x00")
     n_zeros = len(data) - len(stripped)
 
@@ -31,7 +40,7 @@ def encode(data: bytes) -> str:
 
 
 def decode(s: str) -> bytes:
-    """Decode a Base58 string to bytes. Each leading '1' becomes a leading zero byte."""
+    """Decode a Base58 string, each leading '1' as a leading zero byte."""
     stripped = s.lstrip(_ZERO_CHAR)
     n_zeros = len(s) - len(stripped)
 
@@ -47,12 +56,11 @@ def decode(s: str) -> bytes:
 
 
 def encode_checksum(payload: bytes) -> str:
-    """Base58Check: append the first 4 bytes of double_sha256(payload), then encode."""
     return encode(payload + double_sha256(payload)[:_CHECKSUM_LEN])
 
 
 def decode_checksum(s: str) -> bytes:
-    """Decode Base58Check and verify its checksum. Returns the payload (version byte included)."""
+    """Decode a Base58Check string and verify its checksum; the payload keeps its version byte."""
     raw = decode(s)
     if len(raw) < _CHECKSUM_LEN:
         raise ValueError(f"base58check string too short: {s!r}")

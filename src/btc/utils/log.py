@@ -1,3 +1,12 @@
+"""Rich-formatted loggers, one per component, sharing one console.
+
+Typical usage example:
+
+    log = get_logger("tx_parser")
+    log.debug("parsed %d inputs", n)
+    raise log_error(log, ValueError("extra bytes after transaction"))
+"""
+
 import logging
 
 from rich.console import Console, ConsoleRenderable
@@ -9,6 +18,12 @@ console = Console()
 
 
 class _ComponentHandler(RichHandler):
+    """A RichHandler that prefixes each message with its component's name.
+
+    Attributes:
+        component_name: The prefix, e.g. "[tx_parser]".
+    """
+
     def __init__(self, component_name: str, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.component_name = f"[{component_name}]"
@@ -22,8 +37,11 @@ class _ComponentHandler(RichHandler):
 
 
 def get_logger(component_name: str, level: str = "INFO") -> logging.Logger:
-    """
-    Returns a configured Rich logger for a specific component.
+    """Return the logger for a component, configuring it on first use.
+
+    Args:
+        component_name: The logger's name, shown before each message.
+        level: The log level, applied only when the logger is first configured.
     """
     logger = logging.getLogger(component_name)
 
@@ -52,3 +70,9 @@ def get_logger(component_name: str, level: str = "INFO") -> logging.Logger:
     logger.addHandler(handler)
 
     return logger
+
+
+def log_error[E: BaseException](logger: logging.Logger, exc: E) -> E:
+    """Log exc as an error and return it, for ``raise log_error(log, ValueError(...))``."""
+    logger.error("%s: %s", type(exc).__name__, exc)
+    return exc

@@ -1,3 +1,13 @@
+"""Private keys: ECDSA signing with deterministic nonces (RFC 6979) and WIF export.
+
+Typical usage example:
+
+    key = PrivateKey(secret)
+    sig = key.sign(z)
+    key.point.verify(z, sig)  # True
+    key.wif()
+"""
+
 import hmac
 from hashlib import sha256
 from typing import Final
@@ -21,6 +31,13 @@ def _hmac(key: bytes, data: bytes) -> bytes:
 
 
 class PrivateKey:
+    """A secp256k1 private key and its public key.
+
+    Attributes:
+        secret: The private key, an int in [1, N).
+        point: The public key, secret * G.
+    """
+
     def __init__(self, secret: int) -> None:
         self.secret = secret
         self.point: S256Point = secret * G
@@ -29,6 +46,11 @@ class PrivateKey:
         return f"{self.secret:064x}"
 
     def sign(self, z: int) -> Signature:
+        """Sign z with ECDSA, returning a low-S signature.
+
+        Args:
+            z: The message hash (the sighash) to sign, as an int.
+        """
         k = self.deterministic_k(z)
         point = k * G
         assert point.x is not None
@@ -40,14 +62,14 @@ class PrivateKey:
         return Signature(r, s)
 
     def wif(self, compressed: bool = True, testnet: bool = False) -> str:
-        """Wallet Import Format"""
+        """Export the key in Wallet Import Format (Base58Check)."""
         secret_bytes = self.secret.to_bytes(32, "big")
         prefix = _TESTNET_PREFIX if testnet else _MAINNET_PREFIX
         suffix = _SUFFIX_COMPRESSED if compressed else b""
         return encode_checksum(prefix + secret_bytes + suffix)
 
     def deterministic_k(self, z: int) -> int:
-        """The ECDSA nonce for signing hash z, per RFC 6979 with HMAC-SHA256."""
+        """Return the ECDSA nonce for signing z, per RFC 6979 with HMAC-SHA256."""
         z_bytes = (z % N).to_bytes(32, "big")
         secret_bytes = self.secret.to_bytes(32, "big")
 

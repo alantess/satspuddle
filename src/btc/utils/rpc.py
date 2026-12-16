@@ -11,7 +11,8 @@ Environment variables read by ``RPCConfig.from_env``:
     BTC_RPC_COOKIE_FILE    path to the node's .cookie (default ~/.bitcoin/.cookie)
     BTC_RPC_MAX_CONCURRENCY  most calls one client sends at once (default 32)
 
-Example:
+Typical usage example:
+
     async with AsyncBitcoinRPC(RPCConfig.from_env()) as rpc:
         height = await rpc.call("getblockcount")
         block_hash = await rpc.call("getblockhash", height)
@@ -41,7 +42,12 @@ DEFAULT_MAX_CONCURRENCY = 32
 
 
 class RPCError(Exception):
-    """An error returned by the node in a JSON-RPC response."""
+    """An error returned by the node in a JSON-RPC response.
+
+    Attributes:
+        code: The JSON-RPC error code.
+        message: The node's error message.
+    """
 
     def __init__(self, code: int, message: str) -> None:
         super().__init__(f"RPC error {code}: {message}")
@@ -51,6 +57,17 @@ class RPCError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class RPCConfig:
+    """Where the node is and how to authenticate to it.
+
+    Attributes:
+        host: The node's host.
+        port: The node's RPC port.
+        user: RPC user; set with password_file, or neither to use the cookie file.
+        password_file: A file holding the RPC password.
+        cookie_file: The node's .cookie file.
+        max_concurrency: The most calls one client sends at once.
+    """
+
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     user: str | None = None
@@ -64,6 +81,7 @@ class RPCConfig:
 
     @classmethod
     def from_env(cls) -> Self:
+        """Build a config from the BTC_RPC_* environment variables."""
         password_file = os.getenv("BTC_RPC_PASSWORD_FILE")
         cookie_file = os.getenv("BTC_RPC_COOKIE_FILE")
         return cls(
@@ -80,7 +98,7 @@ class RPCConfig:
         return f"http://{self.host}:{self.port}"
 
     def auth(self) -> tuple[str, str]:
-        """Return (user, password), from user + password file if set, else the cookie file."""
+        """Return (user, password): from user + password file if set, else the cookie file."""
         if self.user and self.password_file:
             return self.user, self.password_file.read_text().strip()
         if self.user or self.password_file:
@@ -90,13 +108,21 @@ class RPCConfig:
 
 
 class AsyncBitcoinRPC:
+    """Async JSON-RPC client for one node; use it as an async context manager.
+
+    Attributes:
+        cfg: The node's config.
+    """
+
     def __init__(
         self, cfg: RPCConfig, max_concurrency: int | None = None, timeout: float = 30
     ) -> None:
-        """``max_concurrency`` overrides ``cfg.max_concurrency`` for this client.
+        """Read the credentials now, so bad ones fail early; connect on the first call.
 
-        Credentials are read now, so bad ones fail here; the HTTP client is only created
-        on the first call (creating one takes ~2.4 ms, wasted if every lookup is cached).
+        Args:
+            cfg: The node's config.
+            max_concurrency: Overrides cfg.max_concurrency for this client.
+            timeout: Seconds to wait for each call.
         """
         self.cfg = cfg
         self._auth = cfg.auth()
@@ -106,6 +132,7 @@ class AsyncBitcoinRPC:
         self._ids = itertools.count()
 
     def _http(self) -> httpx.AsyncClient:
+        # Created on first use: ~2.4 ms, wasted when every lookup is cached.
         if self._client is None:
             self._client = httpx.AsyncClient(
                 base_url=self.cfg.url, auth=self._auth, timeout=self._timeout

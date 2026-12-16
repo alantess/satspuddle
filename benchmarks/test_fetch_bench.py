@@ -1,6 +1,10 @@
-"""Benchmarks for fetching from the node. Run with: uv run pytest benchmarks/
+"""Benchmarks for looking up input values from the live node.
 
 Kept out of tests/ (pytest's testpaths) so the normal test run stays fast.
+
+Typical usage example:
+
+    uv run pytest benchmarks/
 """
 
 import anyio
@@ -38,8 +42,8 @@ def test_input_values_106_inputs(benchmark, tx_106_inputs):
 
 
 def test_input_values_106_inputs_cached(benchmark, tx_106_inputs):
-    """The same lookup with every previous transaction already in the cache: no fetches,
-    so this times what's left: cache lookups and the task group."""
+    """The same lookup with every previous transaction already in the cache."""
+    # No fetches, so this times what's left: cache lookups and the task group.
     anyio.run(input_values, tx_106_inputs)  # fill the cache
     values = benchmark(lambda: anyio.run(input_values, tx_106_inputs))
     assert tx_106_inputs.fee(values) == FEE

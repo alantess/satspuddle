@@ -1,5 +1,15 @@
+"""Tests for the transaction classes: validation, fee, verify, txids and weight.
+
+Typical usage example:
+
+    uv run pytest tests/test_transaction.py
+"""
+
+from dataclasses import replace
+
 import pytest
 
+from btc.hash.hashes import double_sha256
 from btc.script.script import Script
 from btc.tx.transaction import NULL_OUTPOINT, CoinbaseInput, Outpoint, Transaction, TxIn, TxOut
 
@@ -185,3 +195,53 @@ def test_verify_input_is_not_written_yet():
     tx = Transaction(2, _spends(1), (TxOut(1, Script(b"")),), 0)
     with pytest.raises(NotImplementedError):
         tx.verify([TxOut(5, Script(b""))])
+
+
+def _tx(*inputs: TxIn) -> Transaction:
+    return Transaction(version=2, inputs=inputs, outputs=(OUT,), locktime=0)
+
+
+def test_wtxid_equals_txid_without_witnesses():
+    tx = _tx(SPEND)
+    assert tx.wtxid() == tx.id()
+    assert tx.witness_hash() == tx.hash()
+
+
+def test_witness_changes_the_wtxid_but_not_the_txid():
+    legacy = _tx(SPEND)
+    segwit = _tx(replace(SPEND, witness=(b"\x01\x02",)))
+    assert segwit.id() == legacy.id()
+    assert segwit.wtxid() != legacy.wtxid()
+    assert segwit.wtxid() == double_sha256(segwit.serialized())[::-1].hex()
+
+
+def test_legacy_weight_is_four_times_size():
+    tx = _tx(SPEND)
+    assert tx.size() == len(tx.serialized_legacy())
+    assert tx.weight() == 4 * tx.size()
+    assert tx.vsize() == tx.size()
+
+
+def test_witness_bytes_weigh_one_unit_each():
+    tx = _tx(replace(SPEND, witness=(b"\x01\x02",)))
+    base = len(tx.serialized_legacy())
+    # marker + flag (2) + item count (1) + item length (1) + item (2)
+    assert tx.size() == base + 6
+    assert tx.weight() == 4 * base + 6
+
+
+def test_vsize_rounds_up():
+    tx = _tx(replace(SPEND, witness=(b"\x01\x02",)))
+    assert tx.weight() % 4 != 0
+    assert tx.vsize() == tx.weight() // 4 + 1
+
+
+def test_repr_lists_inputs_and_outputs_with_even_indentation():
+    tx = _tx(SPEND, SPEND)
+    lines = repr(tx).splitlines()
+    assert lines[0] == "Transaction("
+    assert lines[1] == f"    txid={tx.id()},"
+    assert "\t" not in repr(tx)
+    assert sum(line.startswith("        TxIn(") for line in lines) == 2
+    assert sum(line.startswith("        TxOut(") for line in lines) == 1
+    assert lines[-1] == ")"

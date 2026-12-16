@@ -1,4 +1,9 @@
-"""Hash function and Base58 tests."""
+"""Tests for the hash functions and Base58.
+
+Typical usage example:
+
+    uv run pytest tests/test_hashes.py
+"""
 
 import pytest
 

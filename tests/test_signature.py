@@ -1,4 +1,9 @@
-"""ECDSA signature DER serialization tests."""
+"""Tests for DER serialization of ECDSA signatures.
+
+Typical usage example:
+
+    uv run pytest tests/test_signature.py
+"""
 
 import random
 

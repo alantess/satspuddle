@@ -1,4 +1,15 @@
-"""Points on a short Weierstrass curve y**2 = x**3 + a*x + b."""
+"""Points on a short Weierstrass curve y**2 = x**3 + a*x + b.
+
+Coordinates are real numbers, to experiment with, or field elements for real curves;
+secp256k1 builds on this.
+
+Typical usage example:
+
+    a, b = FieldElement(0, 223), FieldElement(7, 223)
+    p = Point(FieldElement(192, 223), FieldElement(105, 223), a, b)
+    p + p
+    5 * p
+"""
 
 from typing import Self
 
@@ -11,15 +22,17 @@ log = get_logger("point")
 
 
 def _plain(value: float | FieldElement) -> str:
-    """A coordinate without its field, which the Point repr shows once."""
     return str(value.num) if isinstance(value, FieldElement) else str(value)
 
 
 class Point[T: (float, FieldElement)]:
-    """A point on y**2 = x**3 + a*x + b.
+    """A point on y**2 = x**3 + a*x + b; x = y = None is the point at infinity.
 
-    Coordinates are either real numbers (float; ints are accepted) or field
-    elements. x = y = None is the point at infinity, the group identity.
+    Attributes:
+        x: The x coordinate (float, int or FieldElement), or None at infinity.
+        y: The y coordinate, or None at infinity.
+        a: The curve's a coefficient.
+        b: The curve's b coefficient.
     """
 
     def __init__(self, x: T | None, y: T | None, a: T, b: T) -> None:
@@ -47,7 +60,6 @@ class Point[T: (float, FieldElement)]:
         return f"{type(self).__name__}({coords}, {curve})"
 
     def _new(self, x: T | None, y: T | None) -> Self:
-        """Build a point on the same curve (and subclass) as self."""
         return type(self)(x, y, self.a, self.b)
 
     def __eq__(self, other: object) -> bool:

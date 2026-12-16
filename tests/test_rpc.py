@@ -1,6 +1,10 @@
-"""Live RPC test against a Bitcoin Core node configured via BTC_RPC_* env vars.
+"""Tests for the async RPC client against the live node (BTC_RPC_* env vars).
 
 Never skips: without credentials or a reachable node, it fails.
+
+Typical usage example:
+
+    uv run pytest tests/test_rpc.py
 """
 
 import anyio

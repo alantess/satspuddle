@@ -20,6 +20,7 @@ Parsed transactions are checked field by field against a live Bitcoin Core node.
   | `BTC_RPC_USER` | | RPC username; set together with `BTC_RPC_PASSWORD_FILE` |
   | `BTC_RPC_PASSWORD_FILE` | | file holding the RPC password |
   | `BTC_RPC_COOKIE_FILE` | `~/.bitcoin/.cookie` | used when no user and password file are set |
+  | `BTC_ZMQ_RAWBLOCK`, `BTC_ZMQ_RAWTX`, `BTC_ZMQ_HASHBLOCK`, `BTC_ZMQ_SEQUENCE` | `tcp://<BTC_RPC_HOST>:28332`–`28335` | ZMQ endpoints for live notifications (`btc.utils.zmq_client`); the node needs matching `zmqpub*` settings |
   | `BTC_RPC_MAX_CONCURRENCY` | `32` | most calls one client sends at once; keep it under the node's limit, 80 by default (`rpcthreads` + `rpcworkqueue`) |
 
 ```bash
@@ -28,6 +29,8 @@ uv run pytest                            # run the tests (the node tests need th
 uv run python -m btc.tx.fetch <txid> -d  # fetch a transaction and print it decoded
 uv run ruff format .                     # format the code, as CI checks
 ```
+
+What's planned next, phase by phase, is in [ROADMAP.md](ROADMAP.md).
 
 ## Directory structure
 
@@ -43,7 +46,10 @@ src/btc/
 ├── hash/
 │   ├── hashes.py         sha256, double_sha256, hash160
 │   ├── base58.py         Base58 and Base58Check
-│   └── merkle.py         (empty, not started)
+│   └── merkle.py         Merkle trees (not started)
+├── script/               Bitcoin Script (see script/README.md and script/TODO.md)
+│   ├── script.py         Script, ScriptNum, ScriptError, opcode reading and asm
+│   └── constants.py      opcodes and script limits
 ├── tx/                   transactions
 │   ├── transaction.py    data model: Transaction, TxIn, CoinbaseInput, TxOut, Outpoint
 │   ├── parser.py         raw bytes to Transaction, legacy and SegWit formats
@@ -53,9 +59,11 @@ src/btc/
 │   └── constants.py      difficulty-period and proof-of-work constants
 └── utils/
     ├── rpc.py            async JSON-RPC client for Bitcoin Core
+    ├── zmq_client.py     async subscriber for the node's ZMQ notifications
+    ├── constants.py      integer bounds (INT32_MIN, UINT32_MAX, …)
     ├── encoding.py       little-endian integers and varints (CompactSize)
     ├── cache.py          LRU cache for async functions
-    └── log.py            Rich-based logging
+    └── log.py            Rich-based logging, log_error helper
 tests/                    pytest suite, one file per module, plus live checks against the node
 .github/workflows/ci.yml  CI on a self-hosted runner: a formatting check and the tests
 ```

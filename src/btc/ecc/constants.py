@@ -1,10 +1,7 @@
-"""secp256k1 curve parameters.
+"""secp256k1 curve parameters: y**2 = x**3 + A*x + B over the field of order P.
 
-The curve is y**2 = x**3 + A*x + B over the finite field of order P.
-
-This module must stay a leaf (no imports from btc.ecc): secp256k1 imports
-it, so importing from btc.ecc here creates a cycle. The generator point
-itself, G, is built in btc.ecc.secp256k1 from GX and GY.
+Imports nothing from btc.ecc, since secp256k1 imports it; the generator G is built
+there from GX and GY.
 """
 
 from typing import Final

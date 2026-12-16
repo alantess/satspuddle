@@ -1,4 +1,9 @@
-"""Integer encoding tests: little-endian helpers and varints."""
+"""Tests for integer encoding: little-endian helpers and varints.
+
+Typical usage example:
+
+    uv run pytest tests/test_encoding.py
+"""
 
 from io import BytesIO
 

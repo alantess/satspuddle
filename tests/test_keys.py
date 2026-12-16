@@ -1,4 +1,9 @@
-"""Private key tests."""
+"""Tests for private keys: RFC 6979 deterministic k, signing and WIF.
+
+Typical usage example:
+
+    uv run pytest tests/test_keys.py
+"""
 
 import random
 from hashlib import sha256

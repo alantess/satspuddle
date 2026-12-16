@@ -1,4 +1,13 @@
-"""Hash functions used throughout Bitcoin."""
+"""Hash functions used throughout Bitcoin.
+
+``double_sha256`` (hash256) hashes txids, block headers and checksums; ``hash160``
+(RIPEMD-160 of SHA-256) makes the 20-byte payloads of P2PKH and P2SH scripts.
+
+Typical usage example:
+
+    txid = double_sha256(tx.serialized_legacy())[::-1].hex()
+    pubkey_hash = hash160(pubkey.sec())
+"""
 
 import hashlib
 
@@ -6,15 +15,12 @@ __all__ = ["double_sha256", "hash160", "sha256"]
 
 
 def sha256(data: bytes) -> bytes:
-    """Single SHA-256 digest (32 bytes)."""
     return hashlib.sha256(data).digest()
 
 
 def double_sha256(data: bytes) -> bytes:
-    """SHA-256 applied twice, aka hash256 (32 bytes). Used for txids and checksums."""
     return hashlib.sha256(hashlib.sha256(data).digest()).digest()
 
 
 def hash160(data: bytes) -> bytes:
-    """RIPEMD-160 of SHA-256 (20 bytes). Used for P2PKH/P2SH address payloads."""
     return hashlib.new("ripemd160", hashlib.sha256(data).digest()).digest()

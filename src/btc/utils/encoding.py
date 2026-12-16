@@ -1,4 +1,13 @@
-"""Integer <-> bytes conversions used by Bitcoin's wire formats."""
+"""Integer <-> bytes conversions for Bitcoin's wire formats.
+
+Little-endian fixed-width ints, and CompactSize varints for counts and lengths.
+
+Typical usage example:
+
+    encode_varint(300).hex()          # "fd2c01"
+    read_varint(BytesIO(data))
+    int_to_little_endian(1, 4).hex()  # "01000000"
+"""
 
 from typing import BinaryIO, Final
 
@@ -28,7 +37,7 @@ def _read_exact(stream: BinaryIO, n: int) -> bytes:
 
 
 def read_varint(stream: BinaryIO) -> int:
-    """Read a variable-length integer (Bitcoin's CompactSize) from stream."""
+    """Read a CompactSize varint, rejecting non-canonical encodings."""
     prefix = _read_exact(stream, 1)[0]
     form = _VARINT_FORMS.get(prefix)
     if form is None:

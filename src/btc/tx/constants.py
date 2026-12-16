@@ -1,4 +1,4 @@
-"""Transaction constants."""
+"""Transaction constants: sighash types, sequence, SegWit markers, coinbase limits, weight."""
 
 from typing import Final
 
@@ -13,6 +13,7 @@ __all__ = [
     "SIGHASH_ALL",
     "SIGHASH_NONE",
     "SIGHASH_SINGLE",
+    "WITNESS_SCALE_FACTOR",
 ]
 
 SIGHASH_ALL: Final[int] = 1
@@ -34,3 +35,7 @@ NULL_OUTPOINT_INDEX: Final[int] = 0xFFFFFFFF
 # Consensus limits on the size of a coinbase input's script (the miner's data).
 COINBASE_SCRIPT_MIN_SIZE: Final[int] = 2
 COINBASE_SCRIPT_MAX_SIZE: Final[int] = 100
+
+# BIP 141 weight: each non-witness byte counts 4 times, each witness byte once.
+# A virtual byte (vbyte) is 4 weight units.
+WITNESS_SCALE_FACTOR: Final[int] = 4

@@ -1,10 +1,11 @@
-"""Tests for the transaction parser.
+"""Tests for the transaction parser, against hand-built bytes and the live node.
 
-Two kinds:
-- Hand-built transactions, one per format rule. No node needed.
-- Live checks against a Bitcoin Core node (configured via BTC_RPC_* env vars): parse
-  real transactions and compare every field with the node's own decoding. These never
-  skip: without a reachable node they fail.
+Live checks compare every field with the node's own decoding (BTC_RPC_* env vars);
+they never skip, so without a reachable node they fail.
+
+Typical usage example:
+
+    uv run pytest tests/test_parser.py
 """
 
 from typing import Any
@@ -242,6 +243,10 @@ def assert_matches_node(ref: dict[str, Any]) -> None:
     # hashed from the legacy serialization, must match too.
     assert tx.serialized().hex() == ref["hex"], where
     assert tx.id() == ref["txid"], where
+    assert tx.wtxid() == ref["hash"], where  # the node calls the wtxid "hash"
+    assert tx.size() == ref["size"], where
+    assert tx.weight() == ref["weight"], where
+    assert tx.vsize() == ref["vsize"], where
 
     assert tx.tx_in_count == len(ref["vin"]), where
     for i, (tx_in, vin) in enumerate(zip(tx.inputs, ref["vin"], strict=True)):

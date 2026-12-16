@@ -1,4 +1,11 @@
-"""Elements of a prime finite field F_p."""
+"""Elements of a prime finite field F_p, the arithmetic under elliptic-curve points.
+
+Typical usage example:
+
+    a, b = FieldElement(7, 13), FieldElement(12, 13)
+    a + b    # FieldElement(6, 13)
+    a**-1    # the inverse of a
+"""
 
 from typing import Self
 
@@ -6,7 +13,12 @@ __all__ = ["FieldElement"]
 
 
 class FieldElement:
-    """An element of the finite field F_prime."""
+    """An element of the finite field F_prime.
+
+    Attributes:
+        num: The value, in [0, prime).
+        prime: The field's order.
+    """
 
     __slots__ = ("num", "prime")
 
@@ -20,7 +32,6 @@ class FieldElement:
         return f"FieldElement({self.num}, {self.prime})"
 
     def _new(self, num: int) -> Self:
-        """Build an element of the same field (and subclass) as self."""
         return type(self)(num, self.prime)
 
     def _check_same_field(self, other: FieldElement) -> None:

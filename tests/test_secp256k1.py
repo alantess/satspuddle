@@ -1,4 +1,9 @@
-"""secp256k1-specific tests: the base field, ECDSA verification, SEC and addresses."""
+"""Tests specific to secp256k1: the base field, ECDSA verification, SEC and addresses.
+
+Typical usage example:
+
+    uv run pytest tests/test_secp256k1.py
+"""
 
 import pytest
 

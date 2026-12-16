@@ -1,12 +1,14 @@
-"""Script limits and opcodes, as in Bitcoin Core (src/script/script.h)."""
+"""Script limits, opcodes and ScriptNum encoding constants, as in Bitcoin Core's script.h."""
 
 from enum import IntEnum
 from typing import Final
 
 __all__ = [
     "ANNEX_TAG",
+    "DEFAULT_MAX_BYTES",
     "LOCKTIME_MAX",
     "LOCKTIME_THRESHOLD",
+    "MAGNITUDE_MASK",
     "MAX_OPCODE",
     "MAX_OPS_PER_SCRIPT",
     "MAX_PUBKEYS_PER_MULTISIG",
@@ -14,6 +16,7 @@ __all__ = [
     "MAX_SCRIPT_ELEMENT_SIZE",
     "MAX_SCRIPT_SIZE",
     "MAX_STACK_SIZE",
+    "SIGN_BIT",
     "VALIDATION_WEIGHT_OFFSET",
     "VALIDATION_WEIGHT_PER_SIGOP_PASSED",
     "OpCode",
@@ -211,3 +214,13 @@ class OpCode(IntEnum):
 
 # Highest opcode outside Tapscript: OP_CHECKSIGADD (0xba), added by BIP 342, is above it.
 MAX_OPCODE: Final[int] = OpCode.OP_NOP10
+
+# --- script numbers ------------------------------------------------------------
+
+# A script number's last byte holds the sign in its top bit, the magnitude in the rest.
+SIGN_BIT: Final[int] = 0x80
+MAGNITUDE_MASK: Final[int] = 0x7F
+
+# Longest number arithmetic opcodes accept as input (Core's nDefaultMaxNumSize).
+# OP_CHECKLOCKTIMEVERIFY and OP_CHECKSEQUENCEVERIFY allow 5.
+DEFAULT_MAX_BYTES: Final[int] = 4
