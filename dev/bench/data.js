@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797298630597,
+  "lastUpdate": 1797394496958,
   "repoUrl": "https://github.com/alantess/btcv2_impl",
   "entries": {
     "btcv2_impl benchmarks": [
@@ -38,6 +38,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0008623086870930596",
             "extra": "mean: 1.4157971695103513 msec\nrounds: 392"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alantessier97@gmail.com",
+            "name": "Alan Tessier",
+            "username": "alantess"
+          },
+          "committer": {
+            "email": "alantessier97@gmail.com",
+            "name": "Alan Tessier",
+            "username": "alantess"
+          },
+          "distinct": true,
+          "id": "64b7013ae5ecb70a0574002e22cf4018411f2e8c",
+          "message": "Add script builders, ScriptNum, ZMQ subscriber; docstring and logging pass\n\nTransactions\n- wtxid/witness_hash, size, weight and vsize (checked against the node)\n- shared integer bounds in btc/utils/constants.py; cleanup and readable repr\n\nScript\n- ScriptNum: full operator set, decode fix, readable repr\n- Script: __post_init__ validation, push_opcode/push_data/push_int,\n  p2sh/p2pkh templates, ops() iterator, get_op/get_script_op, get_op_name,\n  sigop counting (P2SH-aware), has_valid_ops, is_unspendable, is_p2sh/is_p2pkh,\n  to_asm (matches the node's asm for 11,581 outputs)\n- script/README.md and TODO.md; tests for Script, ops() and ScriptNum\n\nZMQ\n- btc.utils.zmq_client: ZMQConfig.from_env (BTC_ZMQ_*), async ZMQSubscriber\n  with dropped-message detection, SequenceEvent decoding\n- benchmarks for decoding live sequence events and rawtx (pyzmq dependency)\n\nProject-wide\n- docstrings: module usage blocks, class Attributes, short function docs\n- logging: log_error helper; errors for bad input, debug for script failures\n- ROADMAP.md (scope: script, blocks, UTXO, consensus, ZMQ, mempool, wallet)\n- README: new env vars, script/ and utils files in the tree\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-15T23:14:00-05:00",
+          "tree_id": "74cc2ac13b63987cd884694b6fdde6ed75595b8e",
+          "url": "https://github.com/alantess/btcv2_impl/commit/64b7013ae5ecb70a0574002e22cf4018411f2e8c"
+        },
+        "date": 1797394496313,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/test_fetch_bench.py::test_input_values_106_inputs",
+            "value": 6.378145725541068,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0011165717800514317",
+            "extra": "mean: 156.78537980020337 msec\nrounds: 10"
+          },
+          {
+            "name": "benchmarks/test_fetch_bench.py::test_input_values_106_inputs_cached",
+            "value": 667.7967256029744,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0009093898595571556",
+            "extra": "mean: 1.49746167008691 msec\nrounds: 679"
+          },
+          {
+            "name": "benchmarks/test_zmq_bench.py::test_decode_sequence_events",
+            "value": 12475.753390232445,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000023492589826785756",
+            "extra": "mean: 80.1554798913325 usec\nrounds: 10300"
+          },
+          {
+            "name": "benchmarks/test_zmq_bench.py::test_parse_zmq_transactions",
+            "value": 776.2221336126515,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000014624415406069161",
+            "extra": "mean: 1.288291014513917 msec\nrounds: 690"
           }
         ]
       }
