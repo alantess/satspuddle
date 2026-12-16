@@ -12,11 +12,11 @@ Typical usage example:
     ScriptNum.from_bytes(item, required_minimal=True) + 1
 """
 
-from collections.abc import Buffer, Iterator
+from collections.abc import Buffer, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Self
+from typing import BinaryIO, Self
 
-from btc.hash.hashes import hash160
+from btc.hash.hashes import hash160, sha256
 from btc.script.constants import (
     DEFAULT_MAX_BYTES,
     MAGNITUDE_MASK,
@@ -28,10 +28,15 @@ from btc.script.constants import (
     OpCode,
 )
 from btc.utils.constants import INT32_MAX, INT32_MIN, INT64_MAX, INT64_MIN, UINT32_MAX
-from btc.utils.encoding import int_to_little_endian, little_endian_to_int
+from btc.utils.encoding import (
+    encode_varint,
+    int_to_little_endian,
+    little_endian_to_int,
+    read_varint,
+)
 from btc.utils.log import get_logger, log_error
 
-__all__ = ["Script", "ScriptError", "ScriptNum", "get_op_name", "get_script_op"]
+__all__ = ["Script", "ScriptError", "ScriptNum", "ScriptWitness", "get_op_name", "get_script_op"]
 
 log = get_logger("script")
 
@@ -118,6 +123,21 @@ class Script:
     def _append_data(self, data: Buffer) -> Self:
         return type(self)(self.raw + bytes(data))
 
+    @classmethod
+    def parse(cls, stream: BinaryIO) -> Self:
+        return cls(_read_exact(stream, read_varint(stream), "script"))
+
+    def serialize(self) -> bytes:
+        return encode_varint(len(self.raw)) + self.raw
+
+    @property
+    def is_push_only(self) -> bool:
+        """True if every op only pushes, like Core's IsPushOnly (OP_RESERVED counts as one)."""
+        try:
+            return all(op <= OpCode.OP_16 for op, _ in self.ops())
+        except ScriptError:
+            return False
+
     def push_int(self, n: int) -> Self:
         """Append a push of n, like Core's push_int64: OP_N for -1 to 16, else ScriptNum bytes."""
         if n == -1 or 1 <= n <= 16:
@@ -156,10 +176,7 @@ class Script:
         Args:
             pubkey_hash: hash160 of the public key, 20 bytes.
         """
-        if len(pubkey_hash) != 20:
-            raise log_error(
-                log, ValueError(f"pubkey hash must be 20 bytes, got {len(pubkey_hash)}")
-            )
+        _check_size("pubkey hash", pubkey_hash, 20)
         return (
             cls()
             .push_opcode(OpCode.OP_DUP)
@@ -168,6 +185,61 @@ class Script:
             .push_opcode(OpCode.OP_EQUALVERIFY)
             .push_opcode(OpCode.OP_CHECKSIG)
         )
+
+    @classmethod
+    def p2ms(cls, required: int, pubkeys: Sequence[bytes]) -> Self:
+        """Build <required> <pubkey>... <n> OP_CHECKMULTISIG, like Core's GetScriptForMultisig.
+
+        Args:
+            required: Signatures needed to spend, 1 to len(pubkeys).
+            pubkeys: SEC-encoded public keys (33 or 65 bytes), at most 20.
+        """
+        if not 1 <= len(pubkeys) <= MAX_PUBKEYS_PER_MULTISIG:
+            raise log_error(
+                log,
+                ValueError(f"multisig takes 1-{MAX_PUBKEYS_PER_MULTISIG} keys, got {len(pubkeys)}"),
+            )
+        if not 1 <= required <= len(pubkeys):
+            raise log_error(
+                log, ValueError(f"required must be 1-{len(pubkeys)} signatures, got {required}")
+            )
+        script = cls().push_int(required)
+        for pubkey in pubkeys:
+            if len(pubkey) not in (33, 65):
+                raise log_error(
+                    log, ValueError(f"pubkey must be 33 or 65 bytes, got {len(pubkey)}")
+                )
+            script = script.push_data(pubkey)  # immutable: keep each new script
+        return script.push_int(len(pubkeys)).push_opcode(OpCode.OP_CHECKMULTISIG)
+
+    @classmethod
+    def p2wpkh(cls, pubkey_hash: bytes) -> Self:
+        """Build OP_0 <pubkey_hash>: SegWit v0 pay-to-pubkey-hash (BIP 141).
+
+        Args:
+            pubkey_hash: hash160 of the compressed public key, 20 bytes.
+        """
+        _check_size("pubkey hash", pubkey_hash, 20)
+        return cls().push_opcode(OpCode.OP_0).push_data(pubkey_hash)
+
+    @classmethod
+    def p2wsh(cls, witness_script: Script) -> Self:
+        """Build OP_0 <sha256(witness_script)>: SegWit v0 pay-to-script-hash (BIP 141).
+
+        Unlike P2SH, the hash is a single SHA-256, 32 bytes.
+        """
+        return cls().push_opcode(OpCode.OP_0).push_data(sha256(witness_script.raw))
+
+    @classmethod
+    def p2tr(cls, output_key: bytes) -> Self:
+        """Build OP_1 <output_key>: pay-to-taproot (BIP 341).
+
+        Args:
+            output_key: The 32-byte x-only output key: the internal key already tweaked
+                with the script tree's root (BIP 341's taproot_output_script).
+        """
+        _check_size("taproot output key", output_key, 32)
+        return cls().push_opcode(OpCode.OP_1).push_data(output_key)
 
     @property
     def is_p2sh(self) -> bool:  # OP_HASH160 <20 bytes> OP_EQUAL (BIP 16)
@@ -190,6 +262,40 @@ class Script:
             and raw[23] == OpCode.OP_EQUALVERIFY
             and raw[24] == OpCode.OP_CHECKSIG
         )
+
+    @property
+    def is_pay_to_anchor(self) -> bool:  # OP_1 <4e73>: the keyless P2A output
+        return self.raw == bytes([OpCode.OP_1, 0x02, 0x4E, 0x73])
+
+    @property
+    def is_taproot(self) -> bool:  # OP_1 <32-byte x-only key> (BIP 341)
+        raw = self.raw
+        return len(raw) == 34 and raw[0] == OpCode.OP_1 and raw[1] == 32
+
+    @property
+    def is_pay_to_witness_script_hash(self) -> bool:  # OP_0 <32-byte sha256> (BIP 141)
+        raw = self.raw
+        return len(raw) == 34 and raw[0] == OpCode.OP_0 and raw[1] == 32
+
+    @property
+    def witness_program(self) -> tuple[int, bytes] | None:
+        """Return (version, program) if this is a witness program, like Core's IsWitnessProgram.
+
+        A witness program is a version opcode (OP_0, OP_1-OP_16) then one direct push of
+        2-40 bytes, with nothing after it.
+        """
+        raw = self.raw
+        if not 4 <= len(raw) <= 42:
+            return None
+        if raw[0] != OpCode.OP_0 and not OpCode.OP_1 <= raw[0] <= OpCode.OP_16:
+            return None
+        if raw[1] + 2 != len(raw):
+            return None
+        return self.decode_op_n(raw[0]), raw[2:]
+
+    @property
+    def is_witness_program(self) -> bool:
+        return self.witness_program is not None
 
     def get_op(self, pc: int) -> tuple[int, bytes, int] | None:
         return get_script_op(self.raw, pc)
@@ -311,6 +417,56 @@ class Script:
 
     def __repr__(self) -> str:
         return f"Script({self.to_asm()})"
+
+
+@dataclass(frozen=True, slots=True)
+class ScriptWitness:
+    """An input's witness: the stack of items a SegWit spend supplies
+
+    Behaves as a read-only sequence of its items; empty (falsy) for a legacy input.
+
+    Attributes:
+        stack: The items, bottom of the stack first.
+    """
+
+    stack: tuple[bytes, ...] = ()
+
+    def __post_init__(self) -> None:
+        items = tuple(self.stack)
+        for item in items:
+            if not isinstance(item, (bytes, bytearray, memoryview)):
+                raise log_error(
+                    log, TypeError(f"witness items must be bytes, got {type(item).__name__}")
+                )
+        object.__setattr__(self, "stack", tuple(bytes(item) for item in items))  # frozen
+
+    @classmethod
+    def parse(cls, stream: BinaryIO) -> Self:
+        """Read an item count, then each item as a length and its bytes (BIP 144)."""
+        count = read_varint(stream)
+        return cls(
+            tuple(_read_exact(stream, read_varint(stream), "witness item") for _ in range(count))
+        )
+
+    def serialize(self) -> bytes:
+        items = b"".join(encode_varint(len(item)) + item for item in self.stack)
+        return encode_varint(len(self.stack)) + items
+
+    @property
+    def is_null(self) -> bool:  # Core's IsNull: no items
+        return not self.stack
+
+    def __len__(self) -> int:
+        return len(self.stack)
+
+    def __iter__(self) -> Iterator[bytes]:
+        return iter(self.stack)
+
+    def __getitem__(self, index: int) -> bytes:
+        return self.stack[index]
+
+    def __repr__(self) -> str:
+        return f"ScriptWitness({', '.join(item.hex() for item in self.stack)})"
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -438,6 +594,18 @@ class ScriptNum:
 
     def __neg__(self) -> ScriptNum:
         return ScriptNum(-self.value)
+
+
+def _read_exact(stream: BinaryIO, size: int, what: str) -> bytes:
+    data = stream.read(size)
+    if len(data) != size:
+        raise log_error(log, ValueError(f"{what} truncated: wanted {size} bytes, got {len(data)}"))
+    return data
+
+
+def _check_size(name: str, data: bytes, size: int) -> None:
+    if len(data) != size:
+        raise log_error(log, ValueError(f"{name} must be {size} bytes, got {len(data)}"))
 
 
 def _operand(other: object) -> int | None:

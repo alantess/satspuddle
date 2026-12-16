@@ -11,7 +11,15 @@ Typical usage example:
 
 import hashlib
 
-__all__ = ["double_sha256", "hash160", "sha256"]
+__all__ = ["double_sha256", "hash160", "ripemd160", "sha1", "sha256"]
+
+
+def sha1(data: bytes) -> bytes:  # only OP_SHA1 uses it
+    return hashlib.sha1(data).digest()
+
+
+def ripemd160(data: bytes) -> bytes:
+    return hashlib.new("ripemd160", data).digest()
 
 
 def sha256(data: bytes) -> bytes:

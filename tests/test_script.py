@@ -5,10 +5,13 @@ Typical usage example:
     uv run pytest tests/test_script.py
 """
 
+import hashlib
+import io
+
 import pytest
 
 from btc.script.constants import OpCode
-from btc.script.script import Script, ScriptError
+from btc.script.script import Script, ScriptError, ScriptWitness
 from btc.utils.constants import UINT32_MAX
 
 
@@ -123,3 +126,77 @@ def test_ops_raises_at_a_truncated_push_after_the_ops_before_it(raw):
     assert next(ops) == (OpCode.OP_DUP, b"")
     with pytest.raises(ScriptError, match="bad opcode"):
         next(ops)
+
+
+PK = bytes.fromhex("02" + "11" * 32)
+
+
+def test_p2ms_builds_m_keys_n_checkmultisig():
+    script = Script.p2ms(2, [PK, PK, PK])
+    assert script.raw == (
+        bytes([OpCode.OP_2]) + (b"\x21" + PK) * 3 + bytes([OpCode.OP_3, OpCode.OP_CHECKMULTISIG])
+    )
+
+
+@pytest.mark.parametrize(
+    ("required", "pubkeys", "match"),
+    [(0, [PK], "required"), (2, [PK], "required"), (1, [], "keys"),
+     (1, [PK] * 21, "keys"), (1, [b"\x11" * 20], "33 or 65")],
+)  # fmt: skip
+def test_p2ms_rejects_bad_arguments(required, pubkeys, match):
+    with pytest.raises(ValueError, match=match):
+        Script.p2ms(required, pubkeys)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (b"\x00\x14" + bytes(20), (0, bytes(20))),  # P2WPKH
+        (b"\x51\x20" + bytes(32), (1, bytes(32))),  # P2TR
+        (b"\x51\x02\x4e\x73", (1, b"\x4e\x73")),  # P2A
+        (b"\x60\x28" + bytes(40), (16, bytes(40))),  # v16, longest program
+        (b"\x00\x01\x00", None),  # program too short
+        (b"\x00\x14" + bytes(21), None),  # trailing byte
+        (b"\x4f\x02\x00\x00", None),  # OP_1NEGATE isn't a version
+    ],
+)
+def test_witness_program(raw, expected):
+    assert Script(raw).witness_program == expected
+
+
+def test_is_push_only():
+    assert Script(b"\x00\x51\x50").is_push_only  # OP_RESERVED counts, as in Core
+    assert not Script(b"\x02\x01").is_push_only
+
+
+def test_segwit_templates():
+    assert Script.p2wpkh(b"\xaa" * 20).raw == b"\x00\x14" + b"\xaa" * 20
+    assert Script.p2tr(b"\xbb" * 32).raw == b"\x51\x20" + b"\xbb" * 32
+    witness_script = Script.p2ms(1, [PK])
+    p2wsh = Script.p2wsh(witness_script)
+    assert p2wsh.is_pay_to_witness_script_hash
+    assert p2wsh.witness_program == (0, hashlib.sha256(witness_script.raw).digest())
+
+
+@pytest.mark.parametrize(
+    ("build", "size"), [(Script.p2wpkh, 20), (Script.p2tr, 32), (Script.p2pkh, 20)]
+)
+def test_segwit_templates_reject_wrong_size(build, size):
+    with pytest.raises(ValueError, match=f"must be {size} bytes, got {size + 1}"):
+        build(bytes(size + 1))
+
+
+def test_script_witness_round_trips_and_reads_like_a_sequence():
+    witness = ScriptWitness([b"\x30" * 71, bytearray(b"\x02" * 33), b""])  # pyright: ignore[reportArgumentType]
+    assert witness.serialize().hex().startswith("0347" + "30" * 71 + "21")
+    assert ScriptWitness.parse(io.BytesIO(witness.serialize())) == witness
+    assert len(witness) == 3 and witness[-1] == b"" and type(witness[1]) is bytes
+    assert not ScriptWitness() and ScriptWitness().is_null
+    assert repr(ScriptWitness((b"\xab", b"\xcd"))) == "ScriptWitness(ab, cd)"
+
+
+def test_script_witness_rejects_non_bytes_and_truncation():
+    with pytest.raises(TypeError, match="witness items must be bytes"):
+        ScriptWitness(["ab"])  # pyright: ignore[reportArgumentType]
+    with pytest.raises(ValueError, match="witness item truncated"):
+        ScriptWitness.parse(io.BytesIO(b"\x01\x05ab"))

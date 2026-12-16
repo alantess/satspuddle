@@ -14,6 +14,7 @@ import anyio
 import httpx
 import pytest
 
+from btc.script.script import ScriptWitness
 from btc.tx.fetch import get_parsed_transaction, get_raw_transaction, input_values, prev_outputs
 from btc.tx.parser import parse_transaction
 from btc.tx.transaction import CoinbaseInput, TxIn
@@ -86,7 +87,7 @@ def test_legacy_transaction():
     assert tx_in.previous_output.index == 1
     assert tx_in.script_sig.raw == b"\x00\x01\x02"
     assert tx_in.sequence == 0xFFFFFFFE
-    assert tx_in.witness == ()
+    assert tx_in.witness == ScriptWitness()
     assert [(o.value, o.script_pubkey.raw) for o in tx.outputs] == [
         (50_000, b"\x76\xa9"),
         (0, b"\x6a"),
@@ -108,7 +109,7 @@ def test_segwit_witnesses_attach_to_their_inputs():
     tx = parse_transaction(raw)
 
     assert [i.previous_output.index for i in tx.inputs] == [0, 1, 2]
-    assert [i.witness for i in tx.inputs] == [(sig, pubkey), (), (b"",)]
+    assert [i.witness.stack for i in tx.inputs] == [(sig, pubkey), (), (b"",)]
     assert tx.has_witness
 
 
@@ -121,7 +122,7 @@ def test_segwit_coinbase_carries_witness_reserved_value():
     (cb,) = tx.inputs
     assert isinstance(cb, CoinbaseInput)
     assert cb.coinbase == b"\x03\xa0\xbb\x0d"
-    assert cb.witness == (reserved,)
+    assert cb.witness == ScriptWitness((reserved,))
 
 
 def test_serialized_legacy_round_trips():
@@ -172,7 +173,7 @@ def test_legacy_coinbase():
 def test_large_witness_item_uses_multibyte_varint():
     item = bytes(300)  # length 300 needs the 0xfd varint form
     tx = parse_transaction(build([_input()], [_output(1, b"")], [_witness(item)]))
-    assert tx.inputs[0].witness == (item,)
+    assert tx.inputs[0].witness == ScriptWitness((item,))
 
 
 def test_unknown_segwit_flag_is_rejected():

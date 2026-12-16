@@ -48,13 +48,13 @@ def recorded():
     return messages
 
 
-def test_decode_sequence_events(benchmark, recorded):
+def test_decode_sequence_events_zmq(benchmark, recorded):
     bodies = _batch(m.body for m in recorded if m.topic is Topic.SEQUENCE)
     events = benchmark(lambda: [SequenceEvent.parse(body) for body in bodies])
     assert all(isinstance(e.label, SequenceLabel) for e in events)
 
 
-def test_parse_zmq_transactions(benchmark, recorded):
+def test_parse_transactions_zmq(benchmark, recorded):
     raw = _batch(m.body.hex() for m in recorded if m.topic is Topic.RAWTX)
     txs = benchmark(lambda: [parse_transaction(r) for r in raw])
 

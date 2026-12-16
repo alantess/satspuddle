@@ -12,11 +12,11 @@ Typical usage example:
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from btc.hash.hashes import double_sha256
-from btc.script.script import Script
+from btc.script.script import Script, ScriptWitness
 from btc.tx.constants import (
     COINBASE_SCRIPT_MAX_SIZE,
     COINBASE_SCRIPT_MIN_SIZE,
@@ -38,14 +38,8 @@ TXID_SIZE = 32
 log = get_logger("tx")
 
 
-def _witness_repr(witness: tuple[bytes, ...]) -> str:
-    if not witness:
-        return ""
-    return ", witness=[" + ", ".join(repr(item.hex()) for item in witness) + "]"
-
-
-def _serialize_witness(witness: tuple[bytes, ...]) -> bytes:
-    return encode_varint(len(witness)) + b"".join(encode_varint(len(i)) + i for i in witness)
+def _witness_repr(witness: ScriptWitness) -> str:
+    return f", witness={witness!r}" if witness else ""
 
 
 def _check_range(name: str, value: int, bounds: tuple[int, int]) -> None:
@@ -104,7 +98,7 @@ class TxIn:
     previous_output: Outpoint
     script_sig: Script
     sequence: int = SEQUENCE_FINAL  # uint32_t
-    witness: tuple[bytes, ...] = ()
+    witness: ScriptWitness = field(default_factory=ScriptWitness)
 
     def __post_init__(self) -> None:
         if self.previous_output.is_null:
@@ -119,8 +113,7 @@ class TxIn:
         """Serialize the input without its witness."""
         return (
             self.previous_output.serialize()
-            + encode_varint(self.script_bytes)
-            + self.script_sig.raw
+            + self.script_sig.serialize()
             + int_to_little_endian(self.sequence, 4)
         )
 
@@ -146,7 +139,7 @@ class CoinbaseInput:
 
     coinbase: bytes
     sequence: int = SEQUENCE_FINAL  # uint32_t
-    witness: tuple[bytes, ...] = ()
+    witness: ScriptWitness = field(default_factory=ScriptWitness)
 
     def __post_init__(self) -> None:
         if not COINBASE_SCRIPT_MIN_SIZE <= len(self.coinbase) <= COINBASE_SCRIPT_MAX_SIZE:
@@ -196,8 +189,7 @@ class TxOut:
     def serialize(self) -> bytes:
         return (
             self.value.to_bytes(8, "little", signed=True)  # int64_t
-            + encode_varint(self.script_bytes)
-            + self.script_pubkey.raw
+            + self.script_pubkey.serialize()
         )
 
     def __repr__(self) -> str:
@@ -247,7 +239,7 @@ class Transaction:
         parts.append(encode_varint(self.tx_out_count))
         parts += (tx_out.serialize() for tx_out in self.outputs)
         if with_witness:  # one witness per input, after all the outputs
-            parts += (_serialize_witness(tx_in.witness) for tx_in in self.inputs)
+            parts += (tx_in.witness.serialize() for tx_in in self.inputs)
         parts.append(int_to_little_endian(self.locktime, 4))
         return b"".join(parts)
 

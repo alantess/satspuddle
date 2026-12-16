@@ -10,7 +10,7 @@ from dataclasses import replace
 import pytest
 
 from btc.hash.hashes import double_sha256
-from btc.script.script import Script
+from btc.script.script import Script, ScriptWitness
 from btc.tx.transaction import NULL_OUTPOINT, CoinbaseInput, Outpoint, Transaction, TxIn, TxOut
 
 SPEND = TxIn(Outpoint(bytes.fromhex("ab" * 32), 0), script_sig=Script(b"\x00"))
@@ -209,7 +209,7 @@ def test_wtxid_equals_txid_without_witnesses():
 
 def test_witness_changes_the_wtxid_but_not_the_txid():
     legacy = _tx(SPEND)
-    segwit = _tx(replace(SPEND, witness=(b"\x01\x02",)))
+    segwit = _tx(replace(SPEND, witness=ScriptWitness((b"\x01\x02",))))
     assert segwit.id() == legacy.id()
     assert segwit.wtxid() != legacy.wtxid()
     assert segwit.wtxid() == double_sha256(segwit.serialized())[::-1].hex()
@@ -223,7 +223,7 @@ def test_legacy_weight_is_four_times_size():
 
 
 def test_witness_bytes_weigh_one_unit_each():
-    tx = _tx(replace(SPEND, witness=(b"\x01\x02",)))
+    tx = _tx(replace(SPEND, witness=ScriptWitness((b"\x01\x02",))))
     base = len(tx.serialized_legacy())
     # marker + flag (2) + item count (1) + item length (1) + item (2)
     assert tx.size() == base + 6
@@ -231,7 +231,7 @@ def test_witness_bytes_weigh_one_unit_each():
 
 
 def test_vsize_rounds_up():
-    tx = _tx(replace(SPEND, witness=(b"\x01\x02",)))
+    tx = _tx(replace(SPEND, witness=ScriptWitness((b"\x01\x02",))))
     assert tx.weight() % 4 != 0
     assert tx.vsize() == tx.weight() // 4 + 1
 

@@ -32,7 +32,7 @@ networking; we'd only need P2P to run without Bitcoin Core.
 | Transactions: model, legacy + SegWit parsing, serialization, txid/wtxid, size/vsize/weight, fee | done, checked against every tx in 3 blocks |
 | Fetching from the node: RPC client, cache, concurrent previous-output lookup | done, benchmarked in CI |
 | Script: builders, templates, `ops()`, asm, sigop counting, `ScriptNum` | done |
-| Script interpreter | **next**, see [`src/btc/script/TODO.md`](src/btc/script/TODO.md) |
+| Script interpreter | **in progress**: everything but signatures and timelocks passes Core's vectors; see [`src/btc/script/TODO.md`](src/btc/script/TODO.md) |
 
 ## Phases
 
