@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797394496958,
+  "lastUpdate": 1797456985007,
   "repoUrl": "https://github.com/alantess/btcv2_impl",
   "entries": {
     "btcv2_impl benchmarks": [
@@ -90,6 +90,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000014624415406069161",
             "extra": "mean: 1.288291014513917 msec\nrounds: 690"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "alantessier97@gmail.com",
+            "name": "Alan Tessier",
+            "username": "alantess"
+          },
+          "committer": {
+            "email": "alantessier97@gmail.com",
+            "name": "Alan Tessier",
+            "username": "alantess"
+          },
+          "distinct": true,
+          "id": "0c95fa903359cd38131c6d4c1a1c53e1a600ed66",
+          "message": "updates scripts",
+          "timestamp": "2026-12-16T16:35:28-05:00",
+          "tree_id": "c8c9c2b1cd635e4e8ae86f501e595d19a90e6803",
+          "url": "https://github.com/alantess/btcv2_impl/commit/0c95fa903359cd38131c6d4c1a1c53e1a600ed66"
+        },
+        "date": 1797456984319,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/test_fetch_bench.py::test_input_values_106_inputs",
+            "value": 6.026580563835917,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000988720984708685",
+            "extra": "mean: 165.93157419993076 msec\nrounds: 10"
+          },
+          {
+            "name": "benchmarks/test_fetch_bench.py::test_input_values_106_inputs_cached",
+            "value": 636.2811546611234,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0008778153983618141",
+            "extra": "mean: 1.5716322771379099 msec\nrounds: 664"
+          },
+          {
+            "name": "benchmarks/test_zmq_bench.py::test_decode_sequence_events_zmq",
+            "value": 11865.663608313453,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000002684944426934058",
+            "extra": "mean: 84.27678661810107 usec\nrounds: 10105"
+          },
+          {
+            "name": "benchmarks/test_zmq_bench.py::test_parse_transactions_zmq",
+            "value": 735.7250729668531,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0003046588059313324",
+            "extra": "mean: 1.359203371943603 msec\nrounds: 673"
           }
         ]
       }
