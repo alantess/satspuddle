@@ -1,7 +1,9 @@
 """ECDSA signatures and their strict DER serialization (BIP 66).
 
 In a script_sig, a signature is followed by a one-byte sighash type that is not part
-of the DER encoding: strip it before parsing.
+of the DER encoding: strip it before parsing. ``parse`` is strict (BIP 66);
+``parse_lax`` accepts the malformed DER that was valid before BIP 66, as Core does when
+it verifies.
 
 Typical usage example:
 
@@ -10,6 +12,8 @@ Typical usage example:
 """
 
 from typing import Final, Self
+
+from btc.ecc.constants import N
 
 __all__ = ["Signature"]
 
@@ -33,6 +37,31 @@ def _encode_int(n: int) -> bytes:
     if not body or body[0] & 0x80:
         body = b"\x00" + body
     return bytes((_INTEGER, len(body))) + body
+
+
+def _lax_integer(der: bytes, pos: int) -> tuple[bytes, int]:
+    """Read the INTEGER at pos without DER's rules: (its bytes, the position after it)."""
+    if pos >= len(der) or der[pos] != _INTEGER:
+        raise ValueError(f"expected an INTEGER tag (0x02) at byte {pos}.")
+    pos += 1
+    if pos == len(der):
+        raise ValueError("truncated before an INTEGER length.")
+    length = der[pos]
+    pos += 1
+    if length & 0x80:  # long form: the next (length & 0x7f) bytes hold the length
+        count = length - 0x80
+        if count > len(der) - pos:
+            raise ValueError("INTEGER length bytes run past the end.")
+        while count and der[pos] == 0:  # leading zeros in the length don't count
+            pos += 1
+            count -= 1
+        if count >= 4:
+            raise ValueError("INTEGER length too large.")
+        length = int.from_bytes(der[pos : pos + count], "big")
+        pos += count
+    if length > len(der) - pos:
+        raise ValueError(f"INTEGER of {length} bytes runs past the end.")
+    return der[pos : pos + length], pos + length
 
 
 def _decode_int(der: bytes, offset: int) -> tuple[int, int]:
@@ -100,4 +129,32 @@ class Signature:
         s, offset = _decode_int(der, offset)
         if offset != len(der):
             raise ValueError(f"{len(der) - offset} trailing bytes after s.")
+        return cls(r, s)
+
+    @classmethod
+    def parse_lax(cls, der: bytes) -> Self:
+        """Parse DER leniently, like Core's ecdsa_signature_parse_der_lax, which verifies with it.
+
+        Accepts what signatures before BIP 66 (block 363,725) could get away with: long-form
+        lengths, padded or negative-looking integers, any sequence length, trailing bytes.
+        An r or s too large for the curve gives Signature(0, 0), which never verifies.
+
+        Args:
+            der: The bare signature, without a script_sig's trailing sighash byte.
+        """
+        if not der or der[0] != _SEQUENCE:
+            raise ValueError("expected a SEQUENCE tag (0x30).")
+        if len(der) < 2:
+            raise ValueError("truncated before the SEQUENCE length.")
+        pos, length = 2, der[1]
+        if length & 0x80:  # long form: skip the length bytes, the value is never used
+            length -= 0x80
+            if length > len(der) - pos:
+                raise ValueError("SEQUENCE length runs past the end.")
+            pos += length
+        r_bytes, pos = _lax_integer(der, pos)
+        s_bytes, _ = _lax_integer(der, pos)  # anything after s is ignored
+        r, s = int.from_bytes(r_bytes, "big"), int.from_bytes(s_bytes, "big")
+        if r >= N or s >= N:
+            return cls(0, 0)  # Core's "correctly parsed but invalid" signature
         return cls(r, s)

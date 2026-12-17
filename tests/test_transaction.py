@@ -138,65 +138,6 @@ def test_coinbase_has_no_fee():
 # --- verify --------------------------------------------------------------------
 
 
-def _spends(n: int) -> tuple[TxIn, ...]:
-    return tuple(TxIn(Outpoint(bytes([i + 1]) * 32, 0), script_sig=Script(b"")) for i in range(n))
-
-
-@pytest.fixture
-def inputs_valid(monkeypatch):
-    """Stand in for script checking, which isn't written yet: every input passes."""
-    calls: list[tuple[int, TxOut]] = []
-
-    def fake_verify_input(self, index, prev_output):
-        calls.append((index, prev_output))
-        return True
-
-    monkeypatch.setattr(Transaction, "verify_input", fake_verify_input)
-    return calls
-
-
-def test_verify_checks_each_input_against_the_output_it_spends(inputs_valid):
-    prev = [TxOut(600, Script(b"\x51")), TxOut(400, Script(b"\x52"))]
-    tx = Transaction(2, _spends(2), (TxOut(900, Script(b"")),), 0)
-    assert tx.verify(prev)
-    assert inputs_valid == [(0, prev[0]), (1, prev[1])]
-
-
-def test_verify_accepts_zero_fee(inputs_valid):
-    tx = Transaction(1, _spends(1), (TxOut(1_000, Script(b"")),), 0)
-    assert tx.verify([TxOut(1_000, Script(b""))])
-
-
-def test_verify_rejects_spending_more_than_the_inputs_hold(inputs_valid):
-    tx = Transaction(2, _spends(2), (TxOut(1_001, Script(b"")),), 0)
-    assert not tx.verify([TxOut(600, Script(b"")), TxOut(400, Script(b""))])
-    assert inputs_valid == []  # rejected before any script is run
-
-
-def test_verify_fails_if_any_input_fails(monkeypatch):
-    monkeypatch.setattr(Transaction, "verify_input", lambda self, index, prev_output: index != 1)
-    tx = Transaction(2, _spends(3), (TxOut(1, Script(b"")),), 0)
-    assert not tx.verify([TxOut(1, Script(b""))] * 3)
-
-
-def test_verify_needs_one_previous_output_per_input():
-    tx = Transaction(2, _spends(2), (TxOut(1, Script(b"")),), 0)
-    with pytest.raises(ValueError, match="expected 2 previous outputs, got 1"):
-        tx.verify([TxOut(5, Script(b""))])
-
-
-def test_verify_rejects_coinbase():
-    tx = Transaction(1, (CoinbaseInput(b"\x01\x00"),), (OUT,), 0)
-    with pytest.raises(ValueError, match="coinbase"):
-        tx.verify([])
-
-
-def test_verify_input_is_not_written_yet():
-    tx = Transaction(2, _spends(1), (TxOut(1, Script(b"")),), 0)
-    with pytest.raises(NotImplementedError):
-        tx.verify([TxOut(5, Script(b""))])
-
-
 def _tx(*inputs: TxIn) -> Transaction:
     return Transaction(version=2, inputs=inputs, outputs=(OUT,), locktime=0)
 

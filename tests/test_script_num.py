@@ -7,7 +7,8 @@ Typical usage example:
 
 import pytest
 
-from btc.script.script import ScriptError, ScriptNum
+from btc.script.errors import ScriptError
+from btc.script.script import ScriptNum
 from btc.utils.constants import INT32_MAX, INT32_MIN, INT64_MAX, INT64_MIN
 
 # (value, minimal encoding as hex)
@@ -57,13 +58,13 @@ def test_from_bytes_round_trips(value, encoded):
 def test_non_minimal_encodings(encoded, value):
     raw = bytes.fromhex(encoded)
     assert ScriptNum.from_bytes(raw, required_minimal=False).value == value
-    with pytest.raises(ScriptError, match="non-minimally"):
+    with pytest.raises(ScriptError, match="SCRIPTNUM: non-minimally"):
         ScriptNum.from_bytes(raw, required_minimal=True)
 
 
 def test_operands_are_limited_to_four_bytes_by_default():
     five = bytes.fromhex("0000000001")
-    with pytest.raises(ScriptError, match="overflow"):
+    with pytest.raises(ScriptError, match="SCRIPTNUM: overflow"):
         ScriptNum.from_bytes(five, required_minimal=False)
     # OP_CHECKLOCKTIMEVERIFY and OP_CHECKSEQUENCEVERIFY allow 5 bytes.
     assert ScriptNum.from_bytes(five, required_minimal=True, max_bytes=5).value == 2**32

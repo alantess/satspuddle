@@ -11,15 +11,15 @@ Typical usage example:
 from typing import Any
 
 import anyio
-import httpx
 import pytest
+from node import node_call
 
 from btc.script.script import ScriptWitness
 from btc.tx.fetch import get_parsed_transaction, get_raw_transaction, input_values, prev_outputs
 from btc.tx.parser import parse_transaction
 from btc.tx.transaction import CoinbaseInput, TxIn
 from btc.utils.encoding import encode_varint
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
+from btc.utils.helpers import btc_to_sats
 
 # --- hand-built transactions ---------------------------------------------------
 
@@ -214,23 +214,6 @@ TXIDS = {
 }
 
 
-def _node_call(method: str, *params: Any) -> Any:
-    cfg = RPCConfig.from_env()
-    try:
-        cfg.auth()
-    except (OSError, ValueError) as e:
-        pytest.fail(f"no RPC credentials: {e}")
-
-    async def call() -> Any:
-        async with AsyncBitcoinRPC(cfg) as rpc:
-            return await rpc.call(method, *params)
-
-    try:
-        return anyio.run(call)
-    except httpx.ConnectError as e:
-        pytest.fail(f"node unreachable at {cfg.url}: {e}")
-
-
 def assert_matches_node(ref: dict[str, Any]) -> None:
     """Parse ``ref["hex"]`` and check every field against the node's decoding ``ref``."""
     tx = parse_transaction(ref["hex"])
@@ -266,13 +249,13 @@ def assert_matches_node(ref: dict[str, Any]) -> None:
     assert tx.tx_out_count == len(ref["vout"]), where
     for i, (tx_out, vout) in enumerate(zip(tx.outputs, ref["vout"], strict=True)):
         at = f"{where} vout[{i}]"
-        assert tx_out.value == round(vout["value"] * 100_000_000), at  # BTC -> satoshis
+        assert tx_out.value == btc_to_sats(vout["value"]), at  # BTC -> satoshis
         assert tx_out.script_pubkey.raw.hex() == vout["scriptPubKey"]["hex"], at
 
 
 @pytest.mark.parametrize("height", list(BLOCKS), ids=[f"block-{h}" for h in BLOCKS])
 def test_every_transaction_in_block_matches_node(height):
-    block = _node_call("getblock", _node_call("getblockhash", height), 2)  # 2: with tx hex
+    block = node_call("getblock", node_call("getblockhash", height), 2)  # 2: with tx hex
     assert block["tx"][0]["vin"][0].get("coinbase"), "first transaction should be the coinbase"
     for ref in block["tx"]:
         assert_matches_node(ref)
@@ -280,7 +263,7 @@ def test_every_transaction_in_block_matches_node(height):
 
 @pytest.mark.parametrize("txid", list(TXIDS), ids=list(TXIDS.values()))
 def test_transaction_matches_node(txid):
-    assert_matches_node(_node_call("getrawtransaction", txid, 1))
+    assert_matches_node(node_call("getrawtransaction", txid, 1))
 
 
 # Fees: each input's value comes from the output it spends, fetched from the node.
@@ -290,23 +273,23 @@ FEE_SAMPLE = 10  # non-coinbase transactions per block: each needs its inputs lo
 def assert_fee_matches_node(ref: dict[str, Any]) -> None:
     tx = parse_transaction(ref["hex"])
     fee = tx.fee(anyio.run(input_values, tx))
-    assert fee == round(ref["fee"] * 100_000_000), ref["txid"]  # BTC -> satoshis
+    assert fee == btc_to_sats(ref["fee"]), ref["txid"]  # BTC -> satoshis
 
 
 @pytest.mark.parametrize("height", list(BLOCKS), ids=[f"block-{h}" for h in BLOCKS])
 def test_fee_matches_node(height):
-    block = _node_call("getblock", _node_call("getblockhash", height), 2)  # 2: with fees
+    block = node_call("getblock", node_call("getblockhash", height), 2)  # 2: with fees
     for ref in block["tx"][1 : FEE_SAMPLE + 1]:
         assert_fee_matches_node(ref)
 
 
 @pytest.mark.parametrize("txid", list(TXIDS), ids=list(TXIDS.values()))
 def test_transaction_fee_matches_node(txid):
-    assert_fee_matches_node(_node_call("getrawtransaction", txid, 2))  # 2: with fee
+    assert_fee_matches_node(node_call("getrawtransaction", txid, 2))  # 2: with fee
 
 
 def test_input_values_rejects_coinbase():
-    block = _node_call("getblock", _node_call("getblockhash", 170), 2)
+    block = node_call("getblock", node_call("getblockhash", 170), 2)
     coinbase = parse_transaction(block["tx"][0]["hex"])
     with pytest.raises(ValueError, match="coinbase"):
         anyio.run(input_values, coinbase)
@@ -314,11 +297,11 @@ def test_input_values_rejects_coinbase():
 
 @pytest.mark.parametrize("txid", list(TXIDS), ids=list(TXIDS.values()))
 def test_prev_outputs_match_node(txid):
-    ref = _node_call("getrawtransaction", txid, 2)  # 2: each input's prevout
+    ref = node_call("getrawtransaction", txid, 2)  # 2: each input's prevout
     tx = parse_transaction(ref["hex"])
     outputs = anyio.run(prev_outputs, tx)
     assert [(o.value, o.script_pubkey.raw.hex()) for o in outputs] == [
-        (round(vin["prevout"]["value"] * 100_000_000), vin["prevout"]["scriptPubKey"]["hex"])
+        (btc_to_sats(vin["prevout"]["value"]), vin["prevout"]["scriptPubKey"]["hex"])
         for vin in ref["vin"]
     ]
 

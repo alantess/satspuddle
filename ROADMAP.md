@@ -3,9 +3,11 @@
 **Goal:** a decent understanding of how Bitcoin works, built from scratch, ending in a
 usable Python API.
 
-**Scope:** everything needed to validate blocks and transactions, track the UTXO set
-and mempool, follow the chain live, and run a wallet. Data comes from our own Bitcoin
-Core node over RPC and ZMQ.
+**Scope (2026-12-16):** a clean data API over blocks, transactions, fees and the
+mempool; see [Next up](#next-up). Data comes from our own Bitcoin Core node over RPC
+and ZMQ. The node has already validated everything, so further verification work
+(SegWit/Taproot signatures, consensus, the UTXO set, wallet) is parked under
+[Phases](#phases) as "later".
 
 **Out of scope:** P2P networking, mining, compact blocks. The node already does the
 networking; we'd only need P2P to run without Bitcoin Core.
@@ -17,9 +19,9 @@ networking; we'd only need P2P to run without Bitcoin Core.
   compare with.
 - **Keep the exact bytes.** Parsed objects serialize back to identical bytes, so
   hashes (txids, block hashes) never drift.
-- **Our crypto is the reference.** It's written to be understood. Where it's too slow
-  for real workloads (signature checks), add an optional fast path through
-  libsecp256k1, tested to give the same answers.
+- **Lean data path.** Parsing transactions and blocks imports no verification code;
+  verification (`tx/verify.py`) is an optional layer on top. Curve math is delegated
+  to OpenSSL (`cryptography`) rather than written in Python.
 - **Small, typed, immutable building blocks**, with docstrings that follow the project
   style (module usage block, class attributes, short function docs).
 
@@ -27,16 +29,43 @@ networking; we'd only need P2P to run without Bitcoin Core.
 
 | Area | Status |
 |---|---|
-| ECC: field, points, secp256k1, ECDSA sign/verify, DER, WIF | done |
+| ECC: DER signatures (strict and lax), ECDSA verification via OpenSSL | done (pure-Python curve math and keys removed 2026-12-17) |
 | Hashes, Base58Check | done |
 | Transactions: model, legacy + SegWit parsing, serialization, txid/wtxid, size/vsize/weight, fee | done, checked against every tx in 3 blocks |
 | Fetching from the node: RPC client, cache, concurrent previous-output lookup | done, benchmarked in CI |
 | Script: builders, templates, `ops()`, asm, sigop counting, `ScriptNum` | done |
-| Script interpreter | **in progress**: everything but signatures and timelocks passes Core's vectors; see [`src/btc/script/TODO.md`](src/btc/script/TODO.md) |
+| Blocks | **started**: header serialization and hash; full blocks, Merkle check, difficulty next |
+| Script interpreter | **paused**: legacy and P2SH spends verify (Core's vectors, real blocks); SegWit and Taproot are later; see [`src/btc/script/TODO.md`](src/btc/script/TODO.md) |
+
+## Next up
+
+The current scope, in order. Each item is checked against the node.
+
+- [ ] **Full block** (`block/block.py`): header + transactions, parse and serialize
+  (round-trips `getblock <hash> 0`), weight / vsize, iterate transactions.
+  Check against: `getblock` (raw and decoded).
+- [ ] **Merkle root check** (`hash/merkle.py`): root from the txids, duplicating the
+  last hash on odd levels; recomputed root == header's. A cheap proof the block
+  parser is right.
+- [ ] **Difficulty from `bits`**: compact bits ↔ target, difficulty relative to
+  `MAX_TARGET`. Check against: `getblockheader` (`difficulty`, `target`).
+- [ ] **Per-block fee stats**: each transaction's fee and fee rate (prevouts from
+  `getblock` verbosity 3), block totals and fee-rate percentiles.
+  Check against: `getblockstats`.
+- [ ] **Mempool snapshots**: what's waiting and at what fee rates, seeded from
+  `getrawmempool true` and kept current by the ZMQ `sequence` feed; record when each
+  transaction entered and when (or whether) it confirmed.
+- [ ] **Storage**: block and mempool snapshots on disk (SQLite or Parquet), so
+  consumers replay from disk instead of calling the node.
+
+**Dropped from this scope** (verification only, the node already does it): BIP 143
+and BIP 341 sighashes, BIP 340 Schnorr, the BIP 141 witness commitment, BIP 34
+coinbase height, chainwork and retargeting. They stay in the phases below.
 
 ## Phases
 
-The order follows the dependencies:
+**Later**: the full plan, kept for reference; outside the current scope except where
+[Next up](#next-up) pulls an item in. The order follows the dependencies:
 
 ```
 1 script interpreter ─┬─► 4 consensus ─► 5 UTXO set ─┬─► 6 ZMQ live feed
@@ -50,7 +79,7 @@ Phases 1–3 are independent of each other and can be done in any order.
 ### 1. Script interpreter
 
 Run scripts the way Core's `interpreter.cpp` does: the stack machine, every opcode,
-limits, flags, P2SH, SegWit v0 and Taproot, ending in `Transaction.verify_input`.
+limits, flags, P2SH, SegWit v0 and Taproot, ending in `tx.verify.verify_input`.
 The full checklist is in [`src/btc/script/TODO.md`](src/btc/script/TODO.md).
 
 **Check against:** Core's `script_tests.json` / `tx_valid.json` / `tx_invalid.json`,
@@ -60,26 +89,28 @@ and every input of real mainnet blocks (all must pass).
 
 What a signature actually signs. Needed by both the interpreter and the wallet.
 
-- [ ] **Legacy sighash**: the script code, `FindAndDelete`, OP_CODESEPARATOR, and the
-  SIGHASH_SINGLE bug that signs the number 1.
+- [x] **Legacy sighash**: the script code, `FindAndDelete`, OP_CODESEPARATOR, and the
+  SIGHASH_SINGLE bug that signs the number 1 (`tx/sighash.py`, Core's `sighash.json`).
 - [ ] **BIP 143** (SegWit v0): hashPrevouts, hashSequence, hashOutputs, the amount spent.
 - [ ] **BIP 341** (Taproot): tagged hashes, every spent amount and script, annex,
   extension for script paths (BIP 342).
-- [ ] Sighash flags: `ALL`, `NONE`, `SINGLE`, `ANYONECANPAY`; `DEFAULT` for Taproot.
-  `ANYONECANPAY` and `DEFAULT` are missing from `tx/constants.py`.
+- [ ] Sighash flags: `ALL`, `NONE`, `SINGLE`, `ANYONECANPAY`; `DEFAULT` for Taproot,
+  still missing from `tx/constants.py`.
 - [ ] **Schnorr signatures (BIP 340)**: x-only public keys, tagged hashes, sign and
   verify.
-- [ ] **Encoding rules**: strict DER (BIP 66), low-S, public key formats.
-- [ ] **Fast path**: optional libsecp256k1 (e.g. `coincurve`) for ECDSA and Schnorr,
-  tested against our implementation.
+- [x] **Encoding rules**: strict DER (BIP 66), low-S, public key formats (`script/sigencoding.py`).
+- [x] **Fast path**: ECDSA verification through OpenSSL (`ecc/ecdsa.py`, ~0.2 ms per
+  signature). coincurve (libsecp256k1) has no Python 3.14 build yet; Schnorr would
+  need it or OpenSSL support.
 
 **Check against:** `sighash.json` and BIP 340/341 test vectors; real signatures in
 mainnet transactions must verify.
 
 ### 3. Blocks, Merkle trees, proof of work
 
-- [ ] **Block header**: 80 bytes (version, previous hash, Merkle root, time, bits,
-  nonce), block hash.
+- [x] **Block header** (`block/block.py`): 80 bytes (version, previous hash, Merkle
+  root, time, bits, nonce), serialize/deserialize, block hash; round-trips the node's
+  headers from genesis to the tip.
 - [ ] **Merkle tree** (`hash/merkle.py`): root from the txids, duplicating the last
   hash on odd levels; watch for the duplicate-transaction bug (CVE-2012-2459). Merkle
   proofs for a single transaction.
@@ -196,5 +227,5 @@ The usable end product. Decide it as the pieces land, not at the end.
   Core's JSON test vectors where they exist.
 - **Benchmarks**: track the hot paths in CI (parsing, signature checks, block
   validation, UTXO lookups), as already done for fetching.
-- **Performance**: pure Python is fine for learning; use the libsecp256k1 fast path
-  and batch database writes where it matters.
+- **Performance**: signature checks run in OpenSSL; batch database writes where it
+  matters.

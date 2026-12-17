@@ -16,6 +16,7 @@ import anyio
 from btc.tx.parser import parse_transaction
 from btc.tx.transaction import Transaction, TxOut
 from btc.utils.cache import async_lru_cache
+from btc.utils.encoding import hash_to_hex
 from btc.utils.log import get_logger, log_error
 from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
 
@@ -75,7 +76,7 @@ async def prev_outputs(tx: Transaction, cfg: RPCConfig | None = None) -> list[Tx
     async with AsyncBitcoinRPC(cfg or RPCConfig.from_env()) as rpc:
 
         async def fetch(txid: bytes) -> None:
-            prev_txs[txid] = await get_parsed_transaction(txid[::-1].hex(), rpc=rpc)
+            prev_txs[txid] = await get_parsed_transaction(hash_to_hex(txid), rpc=rpc)
 
         async with anyio.create_task_group() as tg:
             for txid in txids:

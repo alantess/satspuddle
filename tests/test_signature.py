@@ -1,4 +1,4 @@
-"""Tests for DER serialization of ECDSA signatures.
+"""Tests for DER serialization of ECDSA signatures and their verification.
 
 Typical usage example:
 
@@ -10,7 +10,7 @@ import random
 import pytest
 
 from btc.ecc.constants import N
-from btc.ecc.secp256k1 import S256Point
+from btc.ecc.ecdsa import parse_public_key, verify
 from btc.ecc.signature import Signature
 
 BOOK_SIG = Signature(
@@ -55,16 +55,19 @@ def test_der_round_trip_random():
 
 def test_parse_and_verify_mainnet_signature():
     # Input 0 of the "Programming Bitcoin" chapter 7 example transaction
-    pubkey = S256Point.parse(
+    pubkey = parse_public_key(
         bytes.fromhex("0349fc4e631e3624a545de3f89f5d8684c7b8138bd94bdd531d2e213bf016b278a")
     )
+    assert pubkey is not None
     der = bytes.fromhex(
         "3045022100ed81ff192e75a3fd2304004dcadb746fa5e24c5031ccfcf21320b0277457c98f"
         "02207a986d955c6e0cb35d446a89d3f56100f4d7f67801c31967743a9c8e10615bed"
     )
     z = 0x27E0C5994DEC7824E56DEC6B2FCB342EB7CDB0D0957C2FCE9882F715E85D81A6
     sig = Signature.parse(der)
-    assert pubkey.verify(z, sig)
+    assert verify(pubkey, z.to_bytes(32, "big"), sig)
+    assert not verify(pubkey, (z + 1).to_bytes(32, "big"), sig)
+    assert verify(pubkey, z.to_bytes(32, "big"), Signature(sig.r, N - sig.s))  # any S verifies
     assert sig.der() == der
 
 
@@ -96,3 +99,36 @@ def _with(der: bytes, index: int, value: int) -> bytes:
 def test_parse_rejects_malformed(der, reason):
     with pytest.raises(ValueError):
         Signature.parse(der)
+
+
+def test_parse_lax_reads_strict_der_the_same():
+    assert Signature.parse_lax(BOOK_DER) == BOOK_SIG
+
+
+@pytest.mark.parametrize(
+    ("der", "expected"),
+    [
+        ("3081060201010201 01", (1, 1)),  # long-form SEQUENCE length
+        ("3005020101020101", (1, 1)),  # wrong SEQUENCE length: ignored
+        ("30080202000102020001", (1, 1)),  # zero-padded integers
+        ("3006020181020101", (0x81, 1)),  # "negative" r: read as unsigned
+        ("300702810101020101", (1, 1)),  # long-form INTEGER length
+        ("3006020101020101ffff", (1, 1)),  # bytes after s: ignored
+        ("30050200020101", (0, 1)),  # empty r: zero, which never verifies
+        (f"3026022100{N:064x}020101", (0, 0)),  # r >= N: the never-valid (0, 0)
+    ],
+)
+def test_parse_lax_accepts_pre_bip66_encodings(der, expected):
+    # Valid before BIP 66 made strict DER consensus (block 363,725), so old blocks hold them.
+    sig = Signature.parse_lax(bytes.fromhex(der.replace(" ", "")))
+    assert (sig.r, sig.s) == expected
+
+
+@pytest.mark.parametrize(
+    "der",
+    ["", "31060201010201 01", "30", "3006030101020101", "3006020901020101", "300a0284010000000101"],
+    ids=["empty", "SEQUENCE tag", "no length", "INTEGER tag", "r past the end", "4 length bytes"],
+)
+def test_parse_lax_rejects_unparsable(der):
+    with pytest.raises(ValueError):
+        Signature.parse_lax(bytes.fromhex(der.replace(" ", "")))

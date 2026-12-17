@@ -4,6 +4,8 @@ Each handler takes the run's ``ExecContext`` and the opcode, changes the stacks,
 raises ``ScriptError`` when the script fails. ``OP_HANDLERS`` maps opcodes to handlers;
 an opcode missing from it fails as a bad opcode when executed. ``eval_script`` in
 interpreter.py reads the script and calls them; pushes and limits are handled there.
+Signature and lock time opcodes ask the context's ``SignatureChecker`` about the
+spending transaction.
 
 Typical usage example:
 
@@ -15,9 +17,18 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from btc.hash.hashes import double_sha256, hash160, ripemd160, sha1, sha256
-from btc.script.constants import OpCode
+from btc.script.checker import SignatureChecker
+from btc.script.constants import (
+    DEFAULT_MAX_BYTES,
+    MAX_OPS_PER_SCRIPT,
+    MAX_PUBKEYS_PER_MULTISIG,
+    OpCode,
+)
+from btc.script.errors import ScriptError, ScriptErrorCode
 from btc.script.flags import ScriptFlags, SigVersion
-from btc.script.script import ScriptError, ScriptNum, get_op_name
+from btc.script.script import Script, ScriptNum, get_op_name
+from btc.script.sigencoding import check_pubkey_encoding, check_signature_encoding
+from btc.tx.constants import SEQUENCE_LOCKTIME_DISABLE_FLAG
 
 __all__ = ["FALSE", "OP_HANDLERS", "TRUE", "ConditionStack", "ExecContext", "cast_to_bool"]
 
@@ -80,34 +91,50 @@ class ExecContext:
         stack: The main stack, shared with the caller (script_sig's result feeds script_pubkey).
         flags: The rules being enforced.
         sig_version: Legacy, SegWit v0 or Tapscript rules.
+        script: The script being run.
+        checker: Answers signature and lock time checks for the spending transaction.
         altstack: The alt stack, empty at the start of each script.
         conditions: The IF/ELSE nesting.
         pc: Offset just past the current instruction.
         code_start: Offset after the last executed OP_CODESEPARATOR; signatures hash
             the script from there.
+        op_count: Opcodes counted toward the 201 limit, plus the keys of each CHECKMULTISIG.
     """
 
     stack: list[bytes]
     flags: ScriptFlags
     sig_version: SigVersion = SigVersion.BASE
+    script: Script = field(default_factory=Script)
+    checker: SignatureChecker = field(default_factory=SignatureChecker)
     altstack: list[bytes] = field(default_factory=list)
     conditions: ConditionStack = field(default_factory=ConditionStack)
     pc: int = 0
     code_start: int = 0
+    op_count: int = 0
 
     def need(self, count: int, opcode: int) -> None:
         """Raise unless the stack holds at least count items."""
         if len(self.stack) < count:
             raise ScriptError(
-                f"invalid stack operation: {get_op_name(opcode)} needs {count} items, "
-                f"stack has {len(self.stack)}"
+                ScriptErrorCode.INVALID_STACK_OPERATION,
+                f"{get_op_name(opcode)} needs {count} item{'s' * (count > 1)}, stack has {len(self.stack)}",
             )
 
-    def num(self, index: int) -> ScriptNum:
-        """Read the item at index (negative, from the top) as a 4-byte script number."""
+    def num(self, index: int, max_bytes: int = DEFAULT_MAX_BYTES) -> ScriptNum:
+        """Read the item at index (negative, from the top) as a script number."""
         return ScriptNum.from_bytes(
-            self.stack[index], required_minimal=ScriptFlags.MINIMALDATA in self.flags
+            self.stack[index], ScriptFlags.MINIMALDATA in self.flags, max_bytes
         )
+
+    def count_ops(self, count: int) -> None:
+        """Add count to the op count; raise once it passes the limit."""
+        self.op_count += count
+        if self.op_count > MAX_OPS_PER_SCRIPT:
+            raise ScriptError(ScriptErrorCode.OP_COUNT, f"more than {MAX_OPS_PER_SCRIPT} opcodes")
+
+    def script_code(self) -> Script:
+        """The part of the script a signature commits to: from the last OP_CODESEPARATOR."""
+        return Script(self.script.raw[self.code_start :])
 
 
 type Handler = Callable[[ExecContext, int], None]
@@ -128,19 +155,34 @@ def _op_nop(ctx: ExecContext, opcode: int) -> None:
 
 def _op_upgradable_nop(ctx: ExecContext, opcode: int) -> None:  # NOP1, NOP4-NOP10
     if ScriptFlags.DISCOURAGE_UPGRADABLE_NOPS in ctx.flags:
-        raise ScriptError(f"{get_op_name(opcode)} is reserved for soft forks (discouraged)")
+        raise ScriptError(ScriptErrorCode.DISCOURAGE_UPGRADABLE_NOPS, get_op_name(opcode))
 
 
-def _op_checklocktimeverify(ctx: ExecContext, opcode: int) -> None:
+def _lock_operand(ctx: ExecContext, opcode: int) -> int:
+    """Read the stack top as a lock time: 5 bytes allowed, since lock times are uint32."""
+    ctx.need(1, opcode)
+    value = int(ctx.num(-1, max_bytes=5))
+    if value < 0:  # a script computing the operand can put "0 OP_MAX" first to clamp it
+        raise ScriptError(ScriptErrorCode.NEGATIVE_LOCKTIME, f"{get_op_name(opcode)} {value}")
+    return value
+
+
+def _op_checklocktimeverify(ctx: ExecContext, opcode: int) -> None:  # BIP 65, was NOP2
     if ScriptFlags.CHECKLOCKTIMEVERIFY not in ctx.flags:
-        return _op_upgradable_nop(ctx, opcode)  # before BIP 65 it was NOP2
-    raise NotImplementedError("OP_CHECKLOCKTIMEVERIFY needs the spending transaction")
+        return  # a plain NOP: unlike NOP1 and NOP4-NOP10, never discouraged
+    lock_time = _lock_operand(ctx, opcode)
+    if not ctx.checker.check_lock_time(lock_time):
+        raise ScriptError(ScriptErrorCode.UNSATISFIED_LOCKTIME, f"lock time {lock_time}")
 
 
-def _op_checksequenceverify(ctx: ExecContext, opcode: int) -> None:
+def _op_checksequenceverify(ctx: ExecContext, opcode: int) -> None:  # BIP 112, was NOP3
     if ScriptFlags.CHECKSEQUENCEVERIFY not in ctx.flags:
-        return _op_upgradable_nop(ctx, opcode)  # before BIP 112 it was NOP3
-    raise NotImplementedError("OP_CHECKSEQUENCEVERIFY needs the spending transaction")
+        return  # a plain NOP, as for CHECKLOCKTIMEVERIFY
+    sequence = _lock_operand(ctx, opcode)
+    if sequence & SEQUENCE_LOCKTIME_DISABLE_FLAG:
+        return  # reserved for future soft forks: a NOP until then
+    if not ctx.checker.check_sequence(sequence):
+        raise ScriptError(ScriptErrorCode.UNSATISFIED_LOCKTIME, f"sequence {sequence:#x}")
 
 
 def _op_if(ctx: ExecContext, opcode: int) -> None:  # OP_IF, OP_NOTIF; runs in skipped branches
@@ -150,9 +192,9 @@ def _op_if(ctx: ExecContext, opcode: int) -> None:  # OP_IF, OP_NOTIF; runs in s
         top = ctx.stack[-1]
         if top not in (FALSE, TRUE):
             if ctx.sig_version is SigVersion.TAPSCRIPT:  # consensus in Tapscript
-                raise ScriptError("tapscript minimal if: IF/NOTIF input must be empty or 0x01")
+                raise ScriptError(ScriptErrorCode.TAPSCRIPT_MINIMALIF, f"input {top.hex()}")
             if ctx.sig_version is SigVersion.WITNESS_V0 and ScriptFlags.MINIMALIF in ctx.flags:
-                raise ScriptError("minimal if: IF/NOTIF input must be empty or 0x01")
+                raise ScriptError(ScriptErrorCode.MINIMALIF, f"input {top.hex()}")
         value = cast_to_bool(top) != (opcode == OpCode.OP_NOTIF)
         ctx.stack.pop()
     ctx.conditions.push(value)
@@ -160,25 +202,25 @@ def _op_if(ctx: ExecContext, opcode: int) -> None:  # OP_IF, OP_NOTIF; runs in s
 
 def _op_else(ctx: ExecContext, opcode: int) -> None:
     if ctx.conditions.empty:
-        raise ScriptError("unbalanced conditional: OP_ELSE without OP_IF")
+        raise ScriptError(ScriptErrorCode.UNBALANCED_CONDITIONAL, "OP_ELSE without OP_IF")
     ctx.conditions.toggle_top()
 
 
 def _op_endif(ctx: ExecContext, opcode: int) -> None:
     if ctx.conditions.empty:
-        raise ScriptError("unbalanced conditional: OP_ENDIF without OP_IF")
+        raise ScriptError(ScriptErrorCode.UNBALANCED_CONDITIONAL, "OP_ENDIF without OP_IF")
     ctx.conditions.pop()
 
 
 def _op_verify(ctx: ExecContext, opcode: int) -> None:
     ctx.need(1, opcode)
     if not cast_to_bool(ctx.stack[-1]):
-        raise ScriptError("OP_VERIFY failed")
+        raise ScriptError(ScriptErrorCode.VERIFY)
     ctx.stack.pop()
 
 
 def _op_return(ctx: ExecContext, opcode: int) -> None:
-    raise ScriptError("OP_RETURN executed")
+    raise ScriptError(ScriptErrorCode.OP_RETURN)
 
 
 # --- stack ---------------------------------------------------------------------------
@@ -191,7 +233,9 @@ def _op_toaltstack(ctx: ExecContext, opcode: int) -> None:
 
 def _op_fromaltstack(ctx: ExecContext, opcode: int) -> None:
     if not ctx.altstack:
-        raise ScriptError("invalid altstack operation: OP_FROMALTSTACK on an empty altstack")
+        raise ScriptError(
+            ScriptErrorCode.INVALID_ALTSTACK_OPERATION, "OP_FROMALTSTACK on an empty altstack"
+        )
     ctx.stack.append(ctx.altstack.pop())
 
 
@@ -263,7 +307,8 @@ def _op_pick_roll(ctx: ExecContext, opcode: int) -> None:  # (xn ... x0 n -- xn 
     ctx.stack.pop()
     if not 0 <= n < len(ctx.stack):
         raise ScriptError(
-            f"invalid stack operation: {get_op_name(opcode)} {n} with {len(ctx.stack)} items"
+            ScriptErrorCode.INVALID_STACK_OPERATION,
+            f"{get_op_name(opcode)} {n} with {len(ctx.stack)} items",
         )
     item = ctx.stack[-n - 1]
     if opcode == OpCode.OP_ROLL:
@@ -299,7 +344,7 @@ def _op_equal(ctx: ExecContext, opcode: int) -> None:  # (x1 x2 -- bool); VERIFY
     equal = ctx.stack.pop() == ctx.stack.pop()
     if opcode == OpCode.OP_EQUALVERIFY:
         if not equal:
-            raise ScriptError("OP_EQUALVERIFY failed")
+            raise ScriptError(ScriptErrorCode.EQUALVERIFY)
     else:
         ctx.stack.append(TRUE if equal else FALSE)
 
@@ -350,7 +395,7 @@ def _op_binary(ctx: ExecContext, opcode: int) -> None:  # (a b -- out)
     result = _BINARY[opcode](a, b)
     if opcode == OpCode.OP_NUMEQUALVERIFY:
         if not result:
-            raise ScriptError("OP_NUMEQUALVERIFY failed")
+            raise ScriptError(ScriptErrorCode.NUMEQUALVERIFY)
         return
     _push_num(ctx, result)
 
@@ -382,16 +427,98 @@ def _op_codeseparator(ctx: ExecContext, opcode: int) -> None:
     ctx.code_start = ctx.pc  # the signature hash covers the script from here on
 
 
-_MULTISIG = (OpCode.OP_CHECKMULTISIG, OpCode.OP_CHECKMULTISIGVERIFY)
+# --- signatures ----------------------------------------------------------------------
 
 
-def _op_signature(ctx: ExecContext, opcode: int) -> None:  # CHECKSIG family, CHECKSIGADD
-    legacy = ctx.sig_version in (SigVersion.BASE, SigVersion.WITNESS_V0)
-    if opcode == OpCode.OP_CHECKSIGADD and legacy:
-        raise ScriptError("bad opcode: OP_CHECKSIGADD outside Tapscript")
-    if opcode in _MULTISIG and ctx.sig_version is SigVersion.TAPSCRIPT:
-        raise ScriptError(f"{get_op_name(opcode)} is disabled in Tapscript (use OP_CHECKSIGADD)")
-    raise NotImplementedError(f"{get_op_name(opcode)}: signature checks aren't implemented yet")
+def _signed_script(ctx: ExecContext, sigs: list[bytes]) -> Script:
+    """The script code that sigs commit to."""
+    script_code = ctx.script_code()
+    if ctx.sig_version is not SigVersion.BASE:
+        return script_code
+    # A signature can't sign itself: legacy scripts cut each one out first. (SegWit
+    # dropped this, so a signature is never found in what it signs.)
+    for sig in sigs:
+        script_code, found = script_code.find_and_delete(Script().push_data(sig))
+        if found and ScriptFlags.CONST_SCRIPTCODE in ctx.flags:
+            raise ScriptError(ScriptErrorCode.SIG_FINDANDDELETE, "signature found in its script")
+    return script_code
+
+
+def _check_signature(ctx: ExecContext, sig: bytes, pubkey: bytes, script_code: Script) -> bool:
+    """Check the encodings the flags require (raising if broken), then the signature."""
+    check_signature_encoding(sig, ctx.flags)
+    check_pubkey_encoding(pubkey, ctx.flags, ctx.sig_version)
+    return ctx.checker.check_ecdsa_signature(sig, pubkey, script_code, ctx.sig_version)
+
+
+def _push_result(
+    ctx: ExecContext, opcode: int, success: bool, verify_error: ScriptErrorCode
+) -> None:
+    """Push the check's result, or for the VERIFY variants fail unless it passed."""
+    if opcode in (OpCode.OP_CHECKSIGVERIFY, OpCode.OP_CHECKMULTISIGVERIFY):
+        if not success:
+            raise ScriptError(verify_error)
+    else:
+        ctx.stack.append(TRUE if success else FALSE)
+
+
+def _op_checksig(ctx: ExecContext, opcode: int) -> None:  # (sig pubkey -- bool)
+    ctx.need(2, opcode)
+    if ctx.sig_version is SigVersion.TAPSCRIPT:
+        raise NotImplementedError("Tapscript signature checks (BIP 342)")
+    sig, pubkey = ctx.stack[-2], ctx.stack[-1]
+    success = _check_signature(ctx, sig, pubkey, _signed_script(ctx, [sig]))
+    if not success and sig and ScriptFlags.NULLFAIL in ctx.flags:
+        raise ScriptError(ScriptErrorCode.SIG_NULLFAIL, "a failed signature must be empty")
+    del ctx.stack[-2:]
+    _push_result(ctx, opcode, success, ScriptErrorCode.CHECKSIGVERIFY)
+
+
+def _op_checkmultisig(ctx: ExecContext, opcode: int) -> None:
+    # (dummy [sig ...] sig_count [pubkey ...] key_count -- bool)
+    if ctx.sig_version is SigVersion.TAPSCRIPT:
+        raise ScriptError(ScriptErrorCode.TAPSCRIPT_CHECKMULTISIG, get_op_name(opcode))
+    ctx.need(1, opcode)
+    key_count = int(ctx.num(-1))
+    if not 0 <= key_count <= MAX_PUBKEYS_PER_MULTISIG:
+        raise ScriptError(ScriptErrorCode.PUBKEY_COUNT, f"{key_count} keys")
+    ctx.count_ops(key_count)  # each key costs an op
+    ctx.need(key_count + 2, opcode)
+    sig_count = int(ctx.num(-key_count - 2))
+    if not 0 <= sig_count <= key_count:
+        raise ScriptError(ScriptErrorCode.SIG_COUNT, f"{sig_count} signatures, {key_count} keys")
+    arg_count = key_count + sig_count + 2
+    ctx.need(arg_count + 1, opcode)  # + the dummy
+
+    # Both lists start nearest the top: the last key and the last signature pushed.
+    keys = ctx.stack[-2 : -key_count - 2 : -1]
+    sigs = ctx.stack[-key_count - 3 : -arg_count - 1 : -1]
+    script_code = _signed_script(ctx, sigs)
+
+    # Signatures must be in key order: each key gets one try, so a signature that matches
+    # no remaining key fails the whole check.
+    matched = tried = 0
+    success = True
+    while success and matched < sig_count:
+        if _check_signature(ctx, sigs[matched], keys[tried], script_code):
+            matched += 1
+        tried += 1
+        success = sig_count - matched <= key_count - tried  # enough keys left?
+
+    if not success and ScriptFlags.NULLFAIL in ctx.flags and any(sigs):
+        raise ScriptError(ScriptErrorCode.SIG_NULLFAIL, "a failed signature must be empty")
+    del ctx.stack[-arg_count:]
+    # A bug in the original makes it pop one extra item; BIP 147 requires it to be empty.
+    if ScriptFlags.NULLDUMMY in ctx.flags and ctx.stack[-1]:
+        raise ScriptError(ScriptErrorCode.SIG_NULLDUMMY, f"dummy {ctx.stack[-1].hex()}")
+    ctx.stack.pop()
+    _push_result(ctx, opcode, success, ScriptErrorCode.CHECKMULTISIGVERIFY)
+
+
+def _op_checksigadd(ctx: ExecContext, opcode: int) -> None:  # Tapscript only (BIP 342)
+    if ctx.sig_version is not SigVersion.TAPSCRIPT:
+        raise ScriptError(ScriptErrorCode.BAD_OPCODE, "OP_CHECKSIGADD outside Tapscript")
+    raise NotImplementedError("Tapscript signature checks (BIP 342)")
 
 
 # --- dispatch ------------------------------------------------------------------------
@@ -405,8 +532,6 @@ def _table() -> dict[int, Handler]:
     table.update(dict.fromkeys(_HASHES, _op_hash))
     upgradable = (OpCode.OP_NOP1, *range(OpCode.OP_NOP4, OpCode.OP_NOP10 + 1))
     table.update(dict.fromkeys(upgradable, _op_upgradable_nop))
-    signature_ops = (OpCode.OP_CHECKSIG, OpCode.OP_CHECKSIGVERIFY, *_MULTISIG)
-    table.update(dict.fromkeys((*signature_ops, OpCode.OP_CHECKSIGADD), _op_signature))
     table.update(
         {
             OpCode.OP_NOP: _op_nop,
@@ -442,6 +567,11 @@ def _table() -> dict[int, Handler]:
             OpCode.OP_EQUALVERIFY: _op_equal,
             OpCode.OP_WITHIN: _op_within,
             OpCode.OP_CODESEPARATOR: _op_codeseparator,
+            OpCode.OP_CHECKSIG: _op_checksig,
+            OpCode.OP_CHECKSIGVERIFY: _op_checksig,
+            OpCode.OP_CHECKMULTISIG: _op_checkmultisig,
+            OpCode.OP_CHECKMULTISIGVERIFY: _op_checkmultisig,
+            OpCode.OP_CHECKSIGADD: _op_checksigadd,
         }
     )
     return table

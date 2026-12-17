@@ -11,7 +11,8 @@ import io
 import pytest
 
 from btc.script.constants import OpCode
-from btc.script.script import Script, ScriptError, ScriptWitness
+from btc.script.errors import ScriptError, ScriptErrorCode
+from btc.script.script import Script, ScriptWitness
 from btc.utils.constants import UINT32_MAX
 
 
@@ -124,8 +125,9 @@ def test_ops_of_empty_script():
 def test_ops_raises_at_a_truncated_push_after_the_ops_before_it(raw):
     ops = Script(raw).ops()
     assert next(ops) == (OpCode.OP_DUP, b"")
-    with pytest.raises(ScriptError, match="bad opcode"):
+    with pytest.raises(ScriptError, match="BAD_OPCODE") as exc:
         next(ops)
+    assert exc.value.code is ScriptErrorCode.BAD_OPCODE
 
 
 PK = bytes.fromhex("02" + "11" * 32)
@@ -200,3 +202,31 @@ def test_script_witness_rejects_non_bytes_and_truncation():
         ScriptWitness(["ab"])  # pyright: ignore[reportArgumentType]
     with pytest.raises(ValueError, match="witness item truncated"):
         ScriptWitness.parse(io.BytesIO(b"\x01\x05ab"))
+
+
+# Core's script_FindAndDelete cases (script_tests.cpp), as hex.
+@pytest.mark.parametrize(
+    ("script", "pattern", "expected", "count"),
+    [
+        ("5152", "", "5152", 0),  # deleting nothing changes nothing
+        ("515253", "52", "5153", 1),
+        ("535153535453", "53", "5154", 4),
+        ("0302ff03", "0302ff03", "", 1),
+        ("0302ff030302ff03", "0302ff03", "", 2),
+        ("0302ff030302ff03", "02", "0302ff030302ff03", 0),  # only where an opcode starts
+        ("0302ff030302ff03", "ff", "0302ff030302ff03", 0),
+        ("0302ff030302ff03", "03", "02ff0302ff03", 2),  # strips the push prefixes: odd but true
+        ("02feed5169", "feed51", "02feed5169", 0),  # not inside a push
+        ("02feed5169", "02feed51", "69", 1),  # across opcodes
+        ("516902feed5169", "feed51", "516902feed5169", 0),
+        ("516902feed5169", "02feed51", "516969", 1),
+        ("00005151", "0051", "0051", 1),  # one pass: what's left isn't searched again
+        ("000051005151", "0051", "0051", 2),
+        ("0003feed", "03feed", "00", 1),  # a truncated push can be removed
+        ("0003feed", "00", "03feed", 1),
+    ],
+)
+def test_find_and_delete_matches_core(script, pattern, expected, count):
+    pattern_script = Script(bytes.fromhex(pattern))
+    result, found = Script(bytes.fromhex(script)).find_and_delete(pattern_script)
+    assert (result.raw.hex(), found) == (expected, count)

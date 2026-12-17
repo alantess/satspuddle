@@ -1,6 +1,6 @@
 """A from-scratch Bitcoin implementation in Python.
 
-Subpackages: ``ecc`` (secp256k1 keys and signatures), ``hash``, ``script``, ``tx``
+Subpackages: ``ecc`` (ECDSA signatures and verification), ``hash``, ``script``, ``tx``
 (transactions, parsing and fetching them from a node), ``block`` and ``utils``.
 
 Typical usage example:

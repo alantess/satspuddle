@@ -16,6 +16,7 @@ from collections.abc import Buffer, Iterator, Sequence
 from dataclasses import dataclass
 from typing import BinaryIO, Self
 
+from btc.ecc.constants import SEC_COMPRESSED_SIZE, SEC_UNCOMPRESSED_SIZE
 from btc.hash.hashes import hash160, sha256
 from btc.script.constants import (
     DEFAULT_MAX_BYTES,
@@ -27,16 +28,26 @@ from btc.script.constants import (
     SIGN_BIT,
     OpCode,
 )
-from btc.utils.constants import INT32_MAX, INT32_MIN, INT64_MAX, INT64_MIN, UINT32_MAX
+from btc.script.errors import ScriptError, ScriptErrorCode
+from btc.utils.constants import (
+    HASH160_SIZE,
+    HASH_SIZE,
+    INT32_MAX,
+    INT32_MIN,
+    INT64_MAX,
+    INT64_MIN,
+    UINT32_RANGE,
+)
 from btc.utils.encoding import (
     encode_varint,
     int_to_little_endian,
     little_endian_to_int,
     read_varint,
 )
+from btc.utils.helpers import check_range, check_size, read_exact
 from btc.utils.log import get_logger, log_error
 
-__all__ = ["Script", "ScriptError", "ScriptNum", "ScriptWitness", "get_op_name", "get_script_op"]
+__all__ = ["Script", "ScriptNum", "ScriptWitness", "get_op_name", "get_script_op"]
 
 log = get_logger("script")
 
@@ -86,10 +97,6 @@ def get_script_op(script: bytes, pc: int) -> tuple[int, bytes, int] | None:
     return opcode, script[pc : pc + size], pc + size
 
 
-class ScriptError(Exception):
-    """A script failed to parse or run."""
-
-
 @dataclass(frozen=True, slots=True)
 class Script:
     """A script, such as an input's script_sig or an output's script_pubkey.
@@ -108,8 +115,7 @@ class Script:
 
     def _append_data_size(self, size: int) -> Self:
         """Append the shortest push prefix for size bytes: direct, or OP_PUSHDATA1/2/4."""
-        if not 0 <= size <= UINT32_MAX:
-            raise log_error(log, ValueError(f"push size must be in [0, {UINT32_MAX}], got {size}"))
+        check_range("push size", size, UINT32_RANGE)
         if size < OpCode.OP_PUSHDATA1:
             prefix = bytes([size])
         elif size <= 0xFF:
@@ -125,7 +131,7 @@ class Script:
 
     @classmethod
     def parse(cls, stream: BinaryIO) -> Self:
-        return cls(_read_exact(stream, read_varint(stream), "script"))
+        return cls(read_exact(stream, read_varint(stream), "script"))
 
     def serialize(self) -> bytes:
         return encode_varint(len(self.raw)) + self.raw
@@ -176,7 +182,7 @@ class Script:
         Args:
             pubkey_hash: hash160 of the public key, 20 bytes.
         """
-        _check_size("pubkey hash", pubkey_hash, 20)
+        check_size("pubkey hash", pubkey_hash, HASH160_SIZE)
         return (
             cls()
             .push_opcode(OpCode.OP_DUP)
@@ -205,7 +211,7 @@ class Script:
             )
         script = cls().push_int(required)
         for pubkey in pubkeys:
-            if len(pubkey) not in (33, 65):
+            if len(pubkey) not in (SEC_COMPRESSED_SIZE, SEC_UNCOMPRESSED_SIZE):
                 raise log_error(
                     log, ValueError(f"pubkey must be 33 or 65 bytes, got {len(pubkey)}")
                 )
@@ -219,7 +225,7 @@ class Script:
         Args:
             pubkey_hash: hash160 of the compressed public key, 20 bytes.
         """
-        _check_size("pubkey hash", pubkey_hash, 20)
+        check_size("pubkey hash", pubkey_hash, HASH160_SIZE)
         return cls().push_opcode(OpCode.OP_0).push_data(pubkey_hash)
 
     @classmethod
@@ -238,7 +244,7 @@ class Script:
             output_key: The 32-byte x-only output key: the internal key already tweaked
                 with the script tree's root (BIP 341's taproot_output_script).
         """
-        _check_size("taproot output key", output_key, 32)
+        check_size("taproot output key", output_key, 32)
         return cls().push_opcode(OpCode.OP_1).push_data(output_key)
 
     @property
@@ -247,7 +253,7 @@ class Script:
         return (
             len(raw) == 23
             and raw[0] == OpCode.OP_HASH160
-            and raw[1] == 20  # direct push of the 20-byte script hash
+            and raw[1] == HASH160_SIZE  # direct push of the 20-byte script hash
             and raw[22] == OpCode.OP_EQUAL
         )
 
@@ -258,7 +264,7 @@ class Script:
             len(raw) == 25
             and raw[0] == OpCode.OP_DUP
             and raw[1] == OpCode.OP_HASH160
-            and raw[2] == 20  # direct push of the 20-byte pubkey hash
+            and raw[2] == HASH160_SIZE  # direct push of the 20-byte pubkey hash
             and raw[23] == OpCode.OP_EQUALVERIFY
             and raw[24] == OpCode.OP_CHECKSIG
         )
@@ -275,7 +281,7 @@ class Script:
     @property
     def is_pay_to_witness_script_hash(self) -> bool:  # OP_0 <32-byte sha256> (BIP 141)
         raw = self.raw
-        return len(raw) == 34 and raw[0] == OpCode.OP_0 and raw[1] == 32
+        return len(raw) == 34 and raw[0] == OpCode.OP_0 and raw[1] == HASH_SIZE
 
     @property
     def witness_program(self) -> tuple[int, bytes] | None:
@@ -308,9 +314,36 @@ class Script:
             if op is None:
                 # A script failure, not a bug: the interpreter and sigop counters expect these.
                 log.debug("bad opcode at byte %d of %d: push runs past the end", pc, len(self.raw))
-                raise ScriptError(f"bad opcode: push at byte {pc} runs past the end of the script")
+                raise ScriptError(
+                    ScriptErrorCode.BAD_OPCODE, f"push at byte {pc} runs past the end of the script"
+                )
             opcode, data, pc = op
             yield opcode, data
+
+    def find_and_delete(self, pattern: Script) -> tuple[Self, int]:
+        """Remove each copy of pattern that starts where an opcode starts: Core's FindAndDelete.
+
+        Legacy CHECKSIG uses it to cut the signature out of the script it signs, since a
+        signature can't sign itself. Matching is on bytes, so a pattern can span several
+        opcodes, and it runs in a single pass. Returns (the new script, matches removed).
+        """
+        raw, needle = self.raw, pattern.raw
+        if not needle:
+            return self, 0
+        kept = bytearray()
+        found = pc = 0
+        while True:
+            while raw.startswith(needle, pc):  # pc is at an opcode boundary
+                pc += len(needle)
+                found += 1
+            op = get_script_op(raw, pc)
+            if op is None:  # the end, or a truncated push: keep the rest as it is
+                kept += raw[pc:]
+                break
+            next_pc = op[2]
+            kept += raw[pc:next_pc]
+            pc = next_pc
+        return (type(self)(bytes(kept)), found) if found else (self, 0)
 
     def get_sig_op_count(self, script_sig: Script) -> int:
         """Count the sigops this script_pubkey costs when script_sig spends it.
@@ -445,7 +478,7 @@ class ScriptWitness:
         """Read an item count, then each item as a length and its bytes (BIP 144)."""
         count = read_varint(stream)
         return cls(
-            tuple(_read_exact(stream, read_varint(stream), "witness item") for _ in range(count))
+            tuple(read_exact(stream, read_varint(stream), "witness item") for _ in range(count))
         )
 
     def serialize(self) -> bytes:
@@ -528,10 +561,12 @@ class ScriptNum:
         """
         if len(encoded) > max_bytes:
             log.debug("script number overflow: %d bytes, max %d", len(encoded), max_bytes)
-            raise ScriptError("script number overflow")
+            raise ScriptError(
+                ScriptErrorCode.SCRIPTNUM, f"overflow: {len(encoded)} bytes, max {max_bytes}"
+            )
         if required_minimal and not cls._is_minimal(encoded):
             log.debug("non-minimally encoded script number: %s", encoded.hex())
-            raise ScriptError("non-minimally encoded script number")
+            raise ScriptError(ScriptErrorCode.SCRIPTNUM, f"non-minimally encoded: {encoded.hex()}")
         return cls(cls._decode(encoded))
 
     def clamp(self) -> int:  # Core's getint(): clamped to int32
@@ -594,18 +629,6 @@ class ScriptNum:
 
     def __neg__(self) -> ScriptNum:
         return ScriptNum(-self.value)
-
-
-def _read_exact(stream: BinaryIO, size: int, what: str) -> bytes:
-    data = stream.read(size)
-    if len(data) != size:
-        raise log_error(log, ValueError(f"{what} truncated: wanted {size} bytes, got {len(data)}"))
-    return data
-
-
-def _check_size(name: str, data: bytes, size: int) -> None:
-    if len(data) != size:
-        raise log_error(log, ValueError(f"{name} must be {size} bytes, got {len(data)}"))
 
 
 def _operand(other: object) -> int | None:

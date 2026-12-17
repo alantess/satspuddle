@@ -1,7 +1,8 @@
 # btcv2_impl
 
-A from-scratch implementation of Bitcoin in Python: finite-field and secp256k1 elliptic-curve
-math, ECDSA keys and signatures, Bitcoin's hashes and encodings, and transaction parsing.
+A from-scratch implementation of Bitcoin in Python: transaction and block parsing, Bitcoin's
+hashes and encodings, and a script interpreter that verifies legacy and P2SH spends (ECDSA
+via OpenSSL).
 Parsed transactions are checked field by field against a live Bitcoin Core node.
 
 ## Prerequisites
@@ -36,31 +37,39 @@ What's planned next, phase by phase, is in [ROADMAP.md](ROADMAP.md).
 
 ```
 src/btc/
-├── ecc/                  elliptic-curve cryptography
-│   ├── field_element.py  elements of a prime finite field
-│   ├── point.py          points on a curve y² = x³ + ax + b
-│   ├── secp256k1.py      Bitcoin's curve, generator G, SEC and address encoding
-│   ├── signature.py      ECDSA signatures and DER serialization
-│   ├── keys.py           private keys, deterministic signing (RFC 6979), WIF
-│   └── constants.py      secp256k1 parameters
+├── ecc/                  signatures (only verification imports this)
+│   ├── ecdsa.py          public keys and ECDSA verification over secp256k1 (OpenSSL)
+│   ├── signature.py      ECDSA signatures: strict and lax DER parsing, serialization
+│   └── constants.py      group order N, SEC key sizes
 ├── hash/
-│   ├── hashes.py         sha256, double_sha256, hash160
+│   ├── hashes.py         sha256, double_sha256, hash160, ripemd160, sha1
 │   ├── base58.py         Base58 and Base58Check
 │   └── merkle.py         Merkle trees (not started)
 ├── script/               Bitcoin Script (see script/README.md and script/TODO.md)
-│   ├── script.py         Script, ScriptNum, ScriptError, opcode reading and asm
+│   ├── script.py         Script, ScriptWitness, ScriptNum, templates, opcode reading and asm
+│   ├── interpreter.py    eval_script and verify_script (Core's EvalScript, VerifyScript)
+│   ├── ops.py            one handler per opcode
+│   ├── sigencoding.py    signature and key encoding rules (BIP 66, low S, hash types)
+│   ├── checker.py        SignatureChecker: the interpreter's questions to the transaction
+│   ├── errors.py         ScriptError and Core's error codes
+│   ├── flags.py          verification flags, SigVersion
 │   └── constants.py      opcodes and script limits
 ├── tx/                   transactions
 │   ├── transaction.py    data model: Transaction, TxIn, CoinbaseInput, TxOut, Outpoint
 │   ├── parser.py         raw bytes to Transaction, legacy and SegWit formats
 │   ├── fetch.py          fetch transactions from the node (cached)
+│   ├── sighash.py        legacy signature hash (what a signature signs)
+│   ├── checker.py        TransactionSignatureChecker: signatures and lock times of an input
+│   ├── verify.py         verify_transaction, verify_input (optional: runs the interpreter)
 │   └── constants.py      sighash types, SegWit marker and flag, coinbase limits
 ├── block/
-│   └── constants.py      difficulty-period and proof-of-work constants
+│   ├── block.py          BlockHeader: 80-byte header, serialization, block hash
+│   └── constants.py      header size, difficulty-period and proof-of-work constants
 └── utils/
     ├── rpc.py            async JSON-RPC client for Bitcoin Core
     ├── zmq_client.py     async subscriber for the node's ZMQ notifications
-    ├── constants.py      integer bounds (INT32_MIN, UINT32_MAX, …)
+    ├── constants.py      integer bounds (INT32_MIN, UINT32_MAX, …), HASH_SIZE, COIN
+    ├── helpers.py        shared checks and reads: check_range, check_size, read_exact
     ├── encoding.py       little-endian integers and varints (CompactSize)
     ├── cache.py          LRU cache for async functions
     └── log.py            Rich-based logging, log_error helper

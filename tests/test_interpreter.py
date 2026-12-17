@@ -1,9 +1,11 @@
 """Tests for the script interpreter, using Bitcoin Core's script_tests.json.
 
 tests/data/script_tests.json is Core's file from v31.1 (src/test/data, MIT licence).
-Each vector runs script_sig then script_pubkey on one stack and expects success or
-failure. Vectors that need parts not written yet (signatures, timelocks, P2SH, SegWit,
-CLEANSTACK, SIGPUSHONLY) are left out by rule, not skipped, and the count is checked.
+Each vector is run as Core's DoTest runs it: script_pubkey goes in the output of a
+crediting transaction, script_sig and the witness in the input of a transaction
+spending it, and verify_script must return OK or raise Core's exact error code.
+Vectors that reach a witness program need SegWit, not written yet: they are left out
+by rule, not skipped, and the count is checked.
 
 Typical usage example:
 
@@ -11,17 +13,28 @@ Typical usage example:
 """
 
 import json
+from functools import reduce
+from operator import or_
 from pathlib import Path
 
 import pytest
 
+from btc.script.checker import SignatureChecker
 from btc.script.constants import OpCode
+from btc.script.errors import ScriptError, ScriptErrorCode
 from btc.script.flags import ScriptFlags
-from btc.script.interpreter import cast_to_bool, check_minimal_push, eval_script
-from btc.script.ops import ConditionStack
-from btc.script.script import Script, ScriptError, get_op_name
+from btc.script.interpreter import check_minimal_push, eval_script, verify_script
+from btc.script.ops import ConditionStack, cast_to_bool
+from btc.script.script import Script, ScriptWitness, get_op_name
+from btc.tx.checker import TransactionSignatureChecker
+from btc.tx.transaction import CoinbaseInput, Outpoint, Transaction, TxIn, TxOut
+from btc.utils.helpers import btc_to_sats
 
 VECTORS = Path(__file__).parent / "data" / "script_tests.json"
+ALL_FLAGS = reduce(or_, ScriptFlags)
+
+# The vectors name errors as Core's test table does: the enum name, but for this one.
+_VECTOR_NAMES = {ScriptErrorCode.SIG_NULLFAIL: "NULLFAIL"}
 
 # Core's ParseOpCode accepts OP_RESERVED and OP_NOP and above, with or without "OP_".
 _OP_NAMES = {
@@ -29,13 +42,6 @@ _OP_NAMES = {
     for op in range(OpCode.OP_NOP, OpCode.OP_CHECKSIGADD + 1)
     for name in (get_op_name(op), get_op_name(op).removeprefix("OP_"))
 } | {"OP_RESERVED": OpCode.OP_RESERVED, "RESERVED": OpCode.OP_RESERVED}
-
-_SIGNATURE_OPS = {
-    OpCode.OP_CHECKSIG,
-    OpCode.OP_CHECKSIGVERIFY,
-    OpCode.OP_CHECKMULTISIG,
-    OpCode.OP_CHECKMULTISIGVERIFY,
-}
 
 
 def parse_test_script(text: str) -> Script:
@@ -60,59 +66,114 @@ def parse_flags(text: str) -> ScriptFlags:
     return flags
 
 
-def _opcodes(script: Script) -> set[int]:
-    try:
-        return {op for op, _ in script.ops()}
-    except ScriptError:
-        return set()  # truncated: still runnable, it fails as a bad opcode
+def _last_push(script: Script) -> bytes | None:
+    """The data of a push-only script's last push: what P2SH runs as the redeem script."""
+    if not script.is_push_only:
+        return None
+    pushes = [data for _, data in script.ops()]
+    return pushes[-1] if pushes else None
 
 
-def _runnable(sig: Script, pubkey: Script, flags: ScriptFlags) -> bool:
-    """False for vectors that need verify_script, signatures or timelocks."""
-    if flags & (ScriptFlags.CLEANSTACK | ScriptFlags.SIGPUSHONLY):
+def _needs_segwit(sig: Script, pubkey: Script, flags: ScriptFlags) -> bool:
+    """True if verify_script could reach a witness program: SegWit isn't written yet."""
+    if ScriptFlags.WITNESS not in flags:
         return False
-    if ScriptFlags.P2SH in flags and pubkey.is_p2sh:
-        return False
-    if ScriptFlags.WITNESS in flags and pubkey.is_witness_program:
-        return False
-    used = _opcodes(sig) | _opcodes(pubkey)
-    if used & _SIGNATURE_OPS:
-        return False
-    if ScriptFlags.CHECKLOCKTIMEVERIFY in flags and OpCode.OP_CHECKLOCKTIMEVERIFY in used:
-        return False
-    return not (ScriptFlags.CHECKSEQUENCEVERIFY in flags and OpCode.OP_CHECKSEQUENCEVERIFY in used)
+    if pubkey.is_witness_program:
+        return True
+    redeem_script = _last_push(sig) if ScriptFlags.P2SH in flags and pubkey.is_p2sh else None
+    return redeem_script is not None and Script(redeem_script).is_witness_program
 
 
 def _load() -> list:
     cases = []
     for i, row in enumerate(json.loads(VECTORS.read_text())):
-        if len(row) < 4 or isinstance(row[0], list):  # comments; witness vectors
+        witness, amount = ScriptWitness(), 0
+        if isinstance(row[0], list):  # [[witness item, ..., amount in BTC], script_sig, ...]
+            *items, btc = row[0]
+            if any(item.startswith("#") for item in items):
+                continue  # Taproot, with #SCRIPT#/#CONTROLBLOCK# placeholders: needs SegWit
+            witness = ScriptWitness(tuple(bytes.fromhex(item) for item in items))
+            amount = btc_to_sats(btc)
+            row = row[1:]
+        if len(row) < 4:  # a comment
             continue
-        sig, pubkey = parse_test_script(row[0]), parse_test_script(row[1])
-        flags = parse_flags(row[2])
-        if _runnable(sig, pubkey, flags):
+        sig, pubkey, flags = (
+            parse_test_script(row[0]),
+            parse_test_script(row[1]),
+            parse_flags(row[2]),
+        )
+        if ScriptFlags.CLEANSTACK in flags:
+            flags |= (
+                ScriptFlags.P2SH | ScriptFlags.WITNESS
+            )  # as Core's DoTest: CLEANSTACK needs both
+        if not _needs_segwit(sig, pubkey, flags):
             comment = row[4] if len(row) > 4 else ""
-            cases.append(pytest.param(sig, pubkey, flags, row[3], id=f"{i}-{row[3]}-{comment}"))
+            param = (sig, pubkey, witness, amount, flags, row[3])
+            cases.append(pytest.param(*param, id=f"{i}-{row[3]}-{comment}"))
     return cases
 
 
 CASES = _load()
 
 
-def test_enough_vectors_run():
-    assert len(CASES) >= 880  # guards against the filter silently dropping vectors
+def spending_checker(
+    sig: Script, pubkey: Script, witness: ScriptWitness, amount: int
+) -> TransactionSignatureChecker:
+    """Core's BuildCreditingTransaction and BuildSpendingTransaction, as a checker."""
+    coinbase = CoinbaseInput(b"\x00\x00")  # pushes 0 and 0
+    credit = Transaction(1, (coinbase,), (TxOut(amount, pubkey),), locktime=0)
+    spend_input = TxIn(Outpoint(credit.hash()[::-1], 0), sig, witness=witness)
+    spend = Transaction(1, (spend_input,), (TxOut(amount, Script()),), locktime=0)
+    return TransactionSignatureChecker(spend, 0, amount)
 
 
-@pytest.mark.parametrize(("sig", "pubkey", "flags", "expected"), CASES)
-def test_core_script_vectors(sig, pubkey, flags, expected):
-    stack: list[bytes] = []
+def run_vector(sig, pubkey, witness, amount, flags) -> ScriptErrorCode:
     try:
-        eval_script(stack, sig, flags)
-        eval_script(stack, pubkey, flags)
-        ok = bool(stack) and cast_to_bool(stack[-1])
-    except ScriptError:
-        ok = False
-    assert ok == (expected == "OK")
+        verify_script(sig, pubkey, witness, flags, spending_checker(sig, pubkey, witness, amount))
+    except ScriptError as e:
+        return e.code
+    return ScriptErrorCode.OK
+
+
+def test_enough_vectors_run():
+    assert len(CASES) >= 1110  # guards against the filter silently dropping vectors
+
+
+@pytest.mark.parametrize(("sig", "pubkey", "witness", "amount", "flags", "expected"), CASES)
+def test_core_script_vectors(sig, pubkey, witness, amount, flags, expected):
+    code = run_vector(sig, pubkey, witness, amount, flags)
+    assert _VECTOR_NAMES.get(code, code.name) == expected
+
+
+def _flipped_cases() -> list:
+    """Each vector with its flags flipped the safe way: all off if it passes, all on if not."""
+    cases = []
+    for case in CASES:
+        sig, pubkey, witness, amount, _, expected = case.values
+        flags = ScriptFlags.NONE if expected == "OK" else ALL_FLAGS
+        if not _needs_segwit(sig, pubkey, flags):
+            cases.append(pytest.param(sig, pubkey, witness, amount, flags, expected, id=case.id))
+    return cases
+
+
+@pytest.mark.parametrize(
+    ("sig", "pubkey", "witness", "amount", "flags", "expected"), _flipped_cases()
+)
+def test_flags_only_add_rules(sig, pubkey, witness, amount, flags, expected):
+    # Soft forks only tighten the rules: a spend valid under some flags stays valid with
+    # fewer, and an invalid one stays invalid with more (as Core's DoTest checks).
+    passed = run_vector(sig, pubkey, witness, amount, flags) is ScriptErrorCode.OK
+    assert passed == (expected == "OK")
+
+
+@pytest.mark.parametrize(
+    "flags", [ScriptFlags.WITNESS, ScriptFlags.CLEANSTACK | ScriptFlags.P2SH], ids=str
+)
+def test_verify_script_rejects_flags_that_break_soft_forks(flags):
+    # WITNESS without P2SH, or CLEANSTACK without both: turning the missing flag on later
+    # could make a valid spend invalid, so no network could have run with these.
+    with pytest.raises(ValueError, match="needs P2SH"):
+        verify_script(Script(), Script(b"\x51"), ScriptWitness(), flags, SignatureChecker())
 
 
 @pytest.mark.parametrize(
@@ -151,3 +212,12 @@ def test_stack_is_changed_in_place():
     stack = [b"\x02"]
     eval_script(stack, Script(bytes([OpCode.OP_3, OpCode.OP_ADD, OpCode.OP_DUP])))
     assert stack == [b"\x05", b"\x05"]
+
+
+def test_error_codes_match_core():
+    assert ScriptErrorCode.OK == 0
+    assert ScriptErrorCode.EVAL_FALSE == 2
+    assert ScriptErrorCode.SIG_FINDANDDELETE == 54  # Core's last code before ERROR_COUNT
+    err = ScriptError(ScriptErrorCode.EQUALVERIFY)
+    assert str(err) == "EQUALVERIFY: Script failed an OP_EQUALVERIFY operation"
+    assert str(ScriptError(ScriptErrorCode.PUSH_SIZE, "600 bytes")) == "PUSH_SIZE: 600 bytes"

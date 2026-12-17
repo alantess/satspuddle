@@ -63,7 +63,7 @@ def test_encode_varint_out_of_range(n):
     ids=["empty", "fd-no-body", "fd-short", "fe-short", "ff-short"],
 )
 def test_read_varint_truncated(hex_):
-    with pytest.raises(ValueError, match="end of stream"):
+    with pytest.raises(ValueError, match="varint truncated"):
         read_varint(BytesIO(bytes.fromhex(hex_)))
 
 

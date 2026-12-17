@@ -9,7 +9,10 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "anyio>=4.16.0",
+    "cryptography>=51.0.1",
     "httpx>=0.29.0",
+    "polars>=2.2.0",
+    "pympler>=1.1",
     "pytest>=9.2.0",
     "pyzmq>=27.3.0",
     "rich>=15.0.0",

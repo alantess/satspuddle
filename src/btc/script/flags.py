@@ -3,17 +3,21 @@
 Flags switch on rules beyond the original ones. Soft forks made some of them consensus
 from their activation height (P2SH, DERSIG, CHECKLOCKTIMEVERIFY, WITNESS, TAPROOT, ...);
 the rest are relay policy only. The bit values match Core's, so they can be compared.
+``MANDATORY_FLAGS`` is every soft fork (consensus at today's tip); ``STANDARD_FLAGS``
+adds the policy rules a node checks before relaying a transaction.
 
 Typical usage example:
 
     flags = ScriptFlags.P2SH | ScriptFlags.MINIMALDATA
     if ScriptFlags.MINIMALDATA in flags:
         ...
+    verify_script(script_sig, script_pubkey, witness, STANDARD_FLAGS, checker)
 """
 
 from enum import IntEnum, IntFlag
+from typing import Final
 
-__all__ = ["ScriptFlags", "SigVersion"]
+__all__ = ["MANDATORY_FLAGS", "STANDARD_FLAGS", "ScriptFlags", "SigVersion"]
 
 
 class ScriptFlags(IntFlag):
@@ -41,6 +45,36 @@ class ScriptFlags(IntFlag):
     DISCOURAGE_UPGRADABLE_TAPROOT_VERSION = 1 << 18
     DISCOURAGE_OP_SUCCESS = 1 << 19
     DISCOURAGE_UPGRADABLE_PUBKEYTYPE = 1 << 20
+
+
+# Core's MANDATORY_SCRIPT_VERIFY_FLAGS: all the soft forks, so consensus for a new transaction.
+MANDATORY_FLAGS: Final = (
+    ScriptFlags.P2SH
+    | ScriptFlags.DERSIG
+    | ScriptFlags.NULLDUMMY
+    | ScriptFlags.CHECKLOCKTIMEVERIFY
+    | ScriptFlags.CHECKSEQUENCEVERIFY
+    | ScriptFlags.WITNESS
+    | ScriptFlags.TAPROOT
+)
+
+# Core's STANDARD_SCRIPT_VERIFY_FLAGS: what a node checks before relaying or mining a transaction.
+STANDARD_FLAGS: Final = (
+    MANDATORY_FLAGS
+    | ScriptFlags.STRICTENC
+    | ScriptFlags.MINIMALDATA
+    | ScriptFlags.DISCOURAGE_UPGRADABLE_NOPS
+    | ScriptFlags.CLEANSTACK
+    | ScriptFlags.MINIMALIF
+    | ScriptFlags.NULLFAIL
+    | ScriptFlags.LOW_S
+    | ScriptFlags.DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM
+    | ScriptFlags.WITNESS_PUBKEYTYPE
+    | ScriptFlags.CONST_SCRIPTCODE
+    | ScriptFlags.DISCOURAGE_UPGRADABLE_TAPROOT_VERSION
+    | ScriptFlags.DISCOURAGE_OP_SUCCESS
+    | ScriptFlags.DISCOURAGE_UPGRADABLE_PUBKEYTYPE
+)
 
 
 class SigVersion(IntEnum):

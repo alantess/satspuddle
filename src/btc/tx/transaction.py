@@ -27,25 +27,19 @@ from btc.tx.constants import (
     SEQUENCE_FINAL,
     WITNESS_SCALE_FACTOR,
 )
-from btc.utils.constants import INT32_RANGE, INT64_RANGE, UINT32_RANGE
-from btc.utils.encoding import encode_varint, int_to_little_endian
+from btc.utils.constants import HASH_SIZE, INT32_RANGE, INT64_RANGE, UINT32_RANGE
+from btc.utils.encoding import encode_varint, hash_to_hex, int_to_little_endian
+from btc.utils.helpers import check_range, check_size
 from btc.utils.log import get_logger, log_error
 
 __all__ = ["CoinbaseInput", "Outpoint", "Transaction", "TxIn", "TxOut"]
 
-TXID_SIZE = 32
 
 log = get_logger("tx")
 
 
 def _witness_repr(witness: ScriptWitness) -> str:
     return f", witness={witness!r}" if witness else ""
-
-
-def _check_range(name: str, value: int, bounds: tuple[int, int]) -> None:
-    lo, hi = bounds
-    if not lo <= value <= hi:
-        raise log_error(log, ValueError(f"{name} must be in [{lo}, {hi}], got {value}"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,11 +55,8 @@ class Outpoint:
     index: int  # uint32_t
 
     def __post_init__(self) -> None:
-        if len(self.txid) != TXID_SIZE:
-            raise log_error(
-                log, ValueError(f"txid must be {TXID_SIZE} bytes, got {len(self.txid)}")
-            )
-        _check_range("index", self.index, UINT32_RANGE)
+        check_size("txid", self.txid, HASH_SIZE)
+        check_range("index", self.index, UINT32_RANGE)
 
     @property
     def is_null(self) -> bool:  # a coinbase input's outpoint
@@ -75,10 +66,10 @@ class Outpoint:
         return self.txid + int_to_little_endian(self.index, 4)
 
     def __repr__(self) -> str:
-        return f"Outpoint(txid={self.txid[::-1].hex()}, index={self.index})"
+        return f"Outpoint(txid={hash_to_hex(self.txid)}, index={self.index})"
 
     def __str__(self) -> str:
-        return f"{self.txid[::-1].hex()}:{self.index}"
+        return f"{hash_to_hex(self.txid)}:{self.index}"
 
 
 NULL_OUTPOINT = Outpoint(NULL_OUTPOINT_TXID, NULL_OUTPOINT_INDEX)
@@ -103,7 +94,7 @@ class TxIn:
     def __post_init__(self) -> None:
         if self.previous_output.is_null:
             raise log_error(log, ValueError("an input with the null outpoint is a CoinbaseInput"))
-        _check_range("sequence", self.sequence, UINT32_RANGE)
+        check_range("sequence", self.sequence, UINT32_RANGE)
 
     @property
     def script_bytes(self) -> int:
@@ -145,7 +136,7 @@ class CoinbaseInput:
         if not COINBASE_SCRIPT_MIN_SIZE <= len(self.coinbase) <= COINBASE_SCRIPT_MAX_SIZE:
             size, lo, hi = len(self.coinbase), COINBASE_SCRIPT_MIN_SIZE, COINBASE_SCRIPT_MAX_SIZE
             raise log_error(log, ValueError(f"coinbase script must be {lo}-{hi} bytes, got {size}"))
-        _check_range("sequence", self.sequence, UINT32_RANGE)
+        check_range("sequence", self.sequence, UINT32_RANGE)
 
     @property
     def script_bytes(self) -> int:
@@ -180,7 +171,7 @@ class TxOut:
     script_pubkey: Script
 
     def __post_init__(self) -> None:
-        _check_range("value", self.value, INT64_RANGE)
+        check_range("value", self.value, INT64_RANGE)
 
     @property
     def script_bytes(self) -> int:
@@ -188,7 +179,7 @@ class TxOut:
 
     def serialize(self) -> bytes:
         return (
-            self.value.to_bytes(8, "little", signed=True)  # int64_t
+            int_to_little_endian(self.value, 8, signed=True)  # int64_t
             + self.script_pubkey.serialize()
         )
 
@@ -213,8 +204,8 @@ class Transaction:
     locktime: int
 
     def __post_init__(self) -> None:
-        _check_range("version", self.version, INT32_RANGE)
-        _check_range("locktime", self.locktime, UINT32_RANGE)
+        check_range("version", self.version, INT32_RANGE)
+        check_range("locktime", self.locktime, UINT32_RANGE)
         if len(self.inputs) > 1 and any(isinstance(i, CoinbaseInput) for i in self.inputs):
             raise log_error(log, ValueError("a coinbase transaction has exactly one input"))
 
@@ -231,7 +222,7 @@ class Transaction:
         return self._serialize(with_witness=self.has_witness)
 
     def _serialize(self, with_witness: bool) -> bytes:
-        parts = [self.version.to_bytes(4, "little", signed=True)]  # int32_t
+        parts = [int_to_little_endian(self.version, 4, signed=True)]  # int32_t
         if with_witness:
             parts.append(bytes([SEGWIT_MARKER, SEGWIT_FLAG]))
         parts.append(encode_varint(self.tx_in_count))
@@ -280,32 +271,6 @@ class Transaction:
             expected, got = self.tx_in_count, len(input_values)
             raise log_error(log, ValueError(f"expected {expected} input values, got {got}"))
         return sum(input_values) - sum(tx_out.value for tx_out in self.outputs)
-
-    def verify(self, prev_outputs: Sequence[TxOut]) -> bool:
-        """Check the fee isn't negative and every input unlocks the output it spends.
-
-        Args:
-            prev_outputs: The output each input spends, in input order.
-        """
-        if self.is_coinbase:
-            raise log_error(log, ValueError("a coinbase transaction is checked with its block"))
-        if len(prev_outputs) != self.tx_in_count:
-            expected, got = self.tx_in_count, len(prev_outputs)
-            raise log_error(log, ValueError(f"expected {expected} previous outputs, got {got}"))
-        fee = self.fee([prev_output.value for prev_output in prev_outputs])
-        if fee < 0:  # creates money out of nothing
-            log.debug("tx %s spends %d sat more than its inputs hold", self.id(), -fee)
-            return False
-        return all(self.verify_input(i, prev_output) for i, prev_output in enumerate(prev_outputs))
-
-    def verify_input(self, index: int, prev_output: TxOut) -> bool:
-        """Check that inputs[index] unlocks prev_output's script.
-
-        Args:
-            index: The input's position; the signature hash depends on it.
-            prev_output: The output that input spends.
-        """
-        raise NotImplementedError("needs script evaluation and signature hashes")
 
     @property
     def tx_in_count(self) -> int:
