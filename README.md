@@ -44,7 +44,7 @@ src/btc/
 ├── hash/
 │   ├── hashes.py         sha256, double_sha256, hash160, ripemd160, sha1
 │   ├── base58.py         Base58 and Base58Check
-│   └── merkle.py         Merkle trees (not started)
+│   └── merkle.py         Merkle root, with Core's duplicate-pair (mutation) check
 ├── script/               Bitcoin Script (see script/README.md and script/TODO.md)
 │   ├── script.py         Script, ScriptWitness, ScriptNum, templates, opcode reading and asm
 │   ├── interpreter.py    eval_script and verify_script (Core's EvalScript, VerifyScript)
@@ -63,16 +63,19 @@ src/btc/
 │   ├── verify.py         verify_transaction, verify_input (optional: runs the interpreter)
 │   └── constants.py      sighash types, SegWit marker and flag, coinbase limits
 ├── block/
-│   ├── block.py          BlockHeader: 80-byte header, serialization, block hash
-│   └── constants.py      header size, difficulty-period and proof-of-work constants
+│   ├── block.py          Block and BlockHeader: parse, serialize, weight, Merkle check, difficulty
+│   ├── fees.py           per-tx fees and per-block fee stats, matching getblockstats
+│   └── constants.py      header size, weight limit, proof-of-work constants
 └── utils/
-    ├── rpc.py            async JSON-RPC client for Bitcoin Core
+    ├── rpc.py            async JSON-RPC and REST client for Bitcoin Core
     ├── zmq_client.py     async subscriber for the node's ZMQ notifications
+    ├── storage.py        DataBuffer: thread-safe buffer writing tables as Arrow files
     ├── constants.py      integer bounds (INT32_MIN, UINT32_MAX, …), HASH_SIZE, COIN
     ├── helpers.py        shared checks and reads: check_range, check_size, read_exact
     ├── encoding.py       little-endian integers and varints (CompactSize)
     ├── cache.py          LRU cache for async functions
     └── log.py            Rich-based logging, log_error helper
+examples/                 examples.py (ZMQ + RPC lookups), store_blocks.py (backfill / follow to disk)
 tests/                    pytest suite, one file per module, plus live checks against the node
 .github/workflows/ci.yml  CI on a self-hosted runner: a formatting check and the tests
 ```

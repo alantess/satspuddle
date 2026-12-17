@@ -34,22 +34,22 @@ networking; we'd only need P2P to run without Bitcoin Core.
 | Transactions: model, legacy + SegWit parsing, serialization, txid/wtxid, size/vsize/weight, fee | done, checked against every tx in 3 blocks |
 | Fetching from the node: RPC client, cache, concurrent previous-output lookup | done, benchmarked in CI |
 | Script: builders, templates, `ops()`, asm, sigop counting, `ScriptNum` | done |
-| Blocks | **started**: header serialization and hash; full blocks, Merkle check, difficulty next |
+| Blocks | **done for this scope**: parse / serialize, sizes and weight, Merkle check, target and difficulty |
 | Script interpreter | **paused**: legacy and P2SH spends verify (Core's vectors, real blocks); SegWit and Taproot are later; see [`src/btc/script/TODO.md`](src/btc/script/TODO.md) |
 
 ## Next up
 
 The current scope, in order. Each item is checked against the node.
 
-- [ ] **Full block** (`block/block.py`): header + transactions, parse and serialize
+- [x] **Full block** (`block/block.py`): header + transactions, parse and serialize
   (round-trips `getblock <hash> 0`), weight / vsize, iterate transactions.
   Check against: `getblock` (raw and decoded).
-- [ ] **Merkle root check** (`hash/merkle.py`): root from the txids, duplicating the
+- [x] **Merkle root check** (`hash/merkle.py`): root from the txids, duplicating the
   last hash on odd levels; recomputed root == header's. A cheap proof the block
   parser is right.
-- [ ] **Difficulty from `bits`**: compact bits ↔ target, difficulty relative to
+- [x] **Difficulty from `bits`**: compact bits ↔ target, difficulty relative to
   `MAX_TARGET`. Check against: `getblockheader` (`difficulty`, `target`).
-- [ ] **Per-block fee stats**: each transaction's fee and fee rate (prevouts from
+- [x] **Per-block fee stats** (`block/fees.py`): each transaction's fee and fee rate (prevouts from
   `getblock` verbosity 3), block totals and fee-rate percentiles.
   Check against: `getblockstats`.
 - [ ] **Mempool snapshots**: what's waiting and at what fee rates, seeded from
@@ -114,7 +114,7 @@ mainnet transactions must verify.
 - [ ] **Merkle tree** (`hash/merkle.py`): root from the txids, duplicating the last
   hash on odd levels; watch for the duplicate-transaction bug (CVE-2012-2459). Merkle
   proofs for a single transaction.
-- [ ] **Full block**: header + transactions, parsing and serialization, block weight.
+- [x] **Full block**: header + transactions, parsing and serialization, block weight.
 - [ ] **Witness commitment** (BIP 141): the wtxid Merkle root in a coinbase OP_RETURN.
 - [ ] **Proof of work**: `bits` ↔ target, hash below target, chainwork, difficulty
   retargeting every 2,016 blocks (`MAX_TARGET`, `TWO_WEEKS` in `block/constants.py`).

@@ -1,7 +1,8 @@
-"""Async JSON-RPC client for a Bitcoin Core node.
+"""Async JSON-RPC and REST client for a Bitcoin Core node.
 
 Authentication uses either an explicit user + password file, or the node's
-cookie file when neither is set.
+cookie file when neither is set. REST (``rest``) needs the node started with
+``-rest``; it returns raw bytes, far cheaper than JSON for whole blocks.
 
 Environment variables read by ``RPCConfig.from_env``:
     BTC_RPC_HOST           node host (default 127.0.0.1)
@@ -16,6 +17,7 @@ Typical usage example:
     async with AsyncBitcoinRPC(RPCConfig.from_env()) as rpc:
         height = await rpc.call("getblockcount")
         block_hash = await rpc.call("getblockhash", height)
+        raw_block = await rpc.rest(f"block/{block_hash}.bin")
 """
 
 import itertools
@@ -28,7 +30,7 @@ from typing import Any, Self
 import anyio
 import httpx
 
-from btc.utils.log import get_logger
+from btc.utils.log import get_logger, log_error
 
 log = get_logger("btc_rpc")
 
@@ -108,7 +110,7 @@ class RPCConfig:
 
 
 class AsyncBitcoinRPC:
-    """Async JSON-RPC client for one node; use it as an async context manager.
+    """Async JSON-RPC and REST client for one node; use it as an async context manager.
 
     Attributes:
         cfg: The node's config.
@@ -174,5 +176,18 @@ class AsyncBitcoinRPC:
         if error := body.get("error"):
             log.error("RPC %s failed: %s (code %s)", method, error["message"], error["code"])
             raise RPCError(error["code"], error["message"])
-        log.debug(f"Called: {method} -> {body['result']} | ({perf_counter() - start_time:.4f}s)")
+        log.debug("%s took %.4fs", method, perf_counter() - start_time)  # not the result: huge
         return body["result"]
+
+    async def rest(self, path: str) -> bytes:
+        """GET a REST endpoint and return its body, e.g. ``spenttxouts/<hash>.bin``.
+
+        Args:
+            path: The path after ``/rest/``, with its format suffix (.bin, .hex or .json).
+        """
+        async with self._limiter:
+            r = await self._http().get(f"/rest/{path}")
+        if r.status_code != httpx.codes.OK:
+            message = r.text.strip() or r.reason_phrase
+            raise log_error(log, RPCError(r.status_code, f"REST {path}: {message}"))
+        return r.content

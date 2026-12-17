@@ -6,6 +6,10 @@ __pycache__/
 # C extensions
 *.so
 
+# node data (output of examples/store_blocks.py)
+/data/
+/examples/data/
+
 # Distribution / packaging
 .Python
 build/
