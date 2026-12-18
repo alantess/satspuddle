@@ -22,6 +22,7 @@ Typical usage example:
 
 import itertools
 import os
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import perf_counter
@@ -33,6 +34,10 @@ import httpx
 from btc.utils.log import get_logger, log_error
 
 log = get_logger("btc_rpc")
+
+# httpx's first client sets up certifi's CA path without a lock: threads creating clients
+# at once (free-threaded Python, one event loop per thread) can crash there.
+_client_lock = threading.Lock()
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8332
@@ -136,9 +141,10 @@ class AsyncBitcoinRPC:
     def _http(self) -> httpx.AsyncClient:
         # Created on first use: ~2.4 ms, wasted when every lookup is cached.
         if self._client is None:
-            self._client = httpx.AsyncClient(
-                base_url=self.cfg.url, auth=self._auth, timeout=self._timeout
-            )
+            with _client_lock:
+                self._client = httpx.AsyncClient(
+                    base_url=self.cfg.url, auth=self._auth, timeout=self._timeout
+                )
         return self._client
 
     async def __aenter__(self) -> Self:

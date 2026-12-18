@@ -4,10 +4,13 @@
 usable Python API.
 
 **Scope (2026-12-16):** a clean data API over blocks, transactions, fees and the
-mempool; see [Next up](#next-up). Data comes from our own Bitcoin Core node over RPC
-and ZMQ. The node has already validated everything, so further verification work
+mempool; see [Next up](#next-up). Data comes from our own Bitcoin Core node over RPC,
+REST and ZMQ, and is stored on disk for replay. The node has already validated everything, so further verification work
 (SegWit/Taproot signatures, consensus, the UTXO set, wallet) is parked under
 [Phases](#phases) as "later".
+
+**Narrowed (2026-12-17):** the data API is the end product. The UTXO set, the wallet
+and SegWit/Taproot verification are out of scope, not just later.
 
 **Out of scope:** P2P networking, mining, compact blocks. The node already does the
 networking; we'd only need P2P to run without Bitcoin Core.
@@ -32,10 +35,14 @@ networking; we'd only need P2P to run without Bitcoin Core.
 | ECC: DER signatures (strict and lax), ECDSA verification via OpenSSL | done (pure-Python curve math and keys removed 2026-12-17) |
 | Hashes, Base58Check | done |
 | Transactions: model, legacy + SegWit parsing, serialization, txid/wtxid, size/vsize/weight, fee | done, checked against every tx in 3 blocks |
-| Fetching from the node: RPC client, cache, concurrent previous-output lookup | done, benchmarked in CI |
+| Fetching from the node: RPC + REST client, cache, concurrent previous-output lookup | done, benchmarked in CI |
 | Script: builders, templates, `ops()`, asm, sigop counting, `ScriptNum` | done |
 | Blocks | **done for this scope**: parse / serialize, sizes and weight, Merkle check, target and difficulty |
-| Script interpreter | **paused**: legacy and P2SH spends verify (Core's vectors, real blocks); SegWit and Taproot are later; see [`src/btc/script/TODO.md`](src/btc/script/TODO.md) |
+| Fees | **done**: per-tx fees and per-block stats, equal to `getblockstats` |
+| Storage | **done**: `DataBuffer` writes blocks, fees and mempool tables as Arrow files; backfill ~40 blocks/s (REST, 8 processes) and resumes (skips stored heights); `compact`; read API `load_range` / `load_blocks` |
+| Mempool | **done**: typed entries, per-block stats, a ZMQ `sequence` tracker in exact sync with the node, an exits table (mined or removed) |
+| Script interpreter | **paused**: legacy and P2SH spends verify (Core's vectors, real blocks); SegWit and Taproot are out of scope; see [`src/btc/script/TODO.md`](src/btc/script/TODO.md) |
+| UTXO set, wallet, SegWit/Taproot verification | out of scope (2026-12-17) |
 
 ## Next up
 
@@ -49,14 +56,27 @@ The current scope, in order. Each item is checked against the node.
   parser is right.
 - [x] **Difficulty from `bits`**: compact bits ↔ target, difficulty relative to
   `MAX_TARGET`. Check against: `getblockheader` (`difficulty`, `target`).
-- [x] **Per-block fee stats** (`block/fees.py`): each transaction's fee and fee rate (prevouts from
-  `getblock` verbosity 3), block totals and fee-rate percentiles.
-  Check against: `getblockstats`.
-- [ ] **Mempool snapshots**: what's waiting and at what fee rates, seeded from
-  `getrawmempool true` and kept current by the ZMQ `sequence` feed; record when each
-  transaction entered and when (or whether) it confirmed.
-- [ ] **Storage**: block and mempool snapshots on disk (SQLite or Parquet), so
-  consumers replay from disk instead of calling the node.
+- [x] **Per-block fee stats** (`block/fees.py`): each transaction's fee and fee rate (spent
+  values from REST `spenttxouts`, or `getblock` verbosity 3), block totals and
+  weight-weighted fee-rate percentiles. Check against: `getblockstats`.
+- [x] **Storage** (`utils/storage.py`): `DataBuffer`, one thread-safe, memory-capped
+  buffer for every table; a writer thread batches rows into zstd Arrow IPC files,
+  `root/<table>/*.arrow`; `load_table` scans them lazily. Driven by
+  `examples/store_blocks.py` (`backfill` over REST with `--jobs` / `--procs`, `follow`
+  over ZMQ, `show`).
+- [x] **Mempool** (`mempool/`): what's waiting and at what fee rates.
+  - [x] `MempoolEntry` (sats, float sat/vB fee rate, entry time and height, Core 31's
+    chunk fee rate) and `mempool_stats`: count, vsize, fees, vsize-weighted fee-rate
+    percentiles, vbytes above each fee-rate level. Check against: `getmempoolinfo`.
+  - [x] `MempoolTracker`: seed from `getrawmempool`, apply ZMQ `sequence` events, one
+    update per block: the block, the mempool stats just before it, and every exit
+    (`mined` or removed) with its entry and exit times. Re-seeds on ZMQ loss.
+    Check against: `getrawmempool false true` (exact txid set).
+- [x] **Storage follow-ups**: resume a backfill (skip stored heights); `compact` a
+  table's files into one; one fixed schema per table (`mempool_stats`, `mempool_txs`).
+- [x] **Read API**: `load_range` (a height range, newest row per key) and
+  `load_blocks` (blocks + fees + mempool stats joined, one row per block).
+- [x] **Tests** for storage, the read API and the mempool tracker.
 
 **Dropped from this scope** (verification only, the node already does it): BIP 143
 and BIP 341 sighashes, BIP 340 Schnorr, the BIP 141 witness commitment, BIP 34
@@ -65,7 +85,9 @@ coinbase height, chainwork and retargeting. They stay in the phases below.
 ## Phases
 
 **Later**: the full plan, kept for reference; outside the current scope except where
-[Next up](#next-up) pulls an item in. The order follows the dependencies:
+[Next up](#next-up) pulls an item in. Phases 5 (UTXO set) and 8 (wallet) and the
+SegWit/Taproot parts of 1 and 2 are out of scope (2026-12-17). The order follows the
+dependencies:
 
 ```
 1 script interpreter ─┬─► 4 consensus ─► 5 UTXO set ─┬─► 6 ZMQ live feed
@@ -161,10 +183,10 @@ amount, set hash) for the whole set.
 
 New blocks and transactions pushed by the node as they arrive, instead of polling.
 
-- [ ] **Node config**: `zmqpubrawblock`, `zmqpubrawtx`, `zmqpubhashblock`,
+- [x] **Node config**: `zmqpubrawblock`, `zmqpubrawtx`, `zmqpubhashblock`,
   `zmqpubsequence`. The node is on another machine, so the endpoints must bind to an
   address this machine can reach (not 127.0.0.1), and the ports must be open.
-- [ ] **Async subscriber** (`pyzmq`, fits the existing anyio code): parse each message
+- [x] **Async subscriber** (`pyzmq`, fits the existing anyio code): parse each message
   with our own parsers; detect missed messages by their sequence numbers.
 - [ ] **Pipeline**: new block → validate → connect to the UTXO set. The `sequence`
   topic reports block connects and disconnects (reorgs) and mempool adds and removes.

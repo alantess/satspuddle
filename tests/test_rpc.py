@@ -7,6 +7,9 @@ Typical usage example:
     uv run pytest tests/test_rpc.py
 """
 
+import threading
+import time
+
 import anyio
 import httpx
 import pytest
@@ -71,3 +74,26 @@ def test_client_opens_its_connection_on_first_call(tmp_path):
 def test_client_reads_credentials_up_front(tmp_path):
     with pytest.raises(OSError):
         AsyncBitcoinRPC(RPCConfig(cookie_file=tmp_path / "missing"))
+
+
+def test_threads_never_create_clients_at_once(tmp_path, monkeypatch):
+    # httpx's first client sets up certifi without a lock: concurrent creation can crash.
+    cookie = tmp_path / ".cookie"
+    cookie.write_text("user:pass")
+    inside, most = [0], [0]
+
+    def slow_client(**_: object) -> object:
+        inside[0] += 1
+        most[0] = max(most[0], inside[0])
+        time.sleep(0.002)
+        inside[0] -= 1
+        return object()
+
+    monkeypatch.setattr(httpx, "AsyncClient", slow_client)
+    rpcs = [AsyncBitcoinRPC(RPCConfig(cookie_file=cookie)) for _ in range(16)]
+    threads = [threading.Thread(target=rpc._http) for rpc in rpcs]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert most[0] == 1

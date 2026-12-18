@@ -19,6 +19,7 @@ from btc.block.fees import (
     prevout_values,
     spent_values,
     tx_fees,
+    weighted_percentiles,
 )
 from btc.utils.constants import COIN
 
@@ -32,6 +33,12 @@ def test_feerate_percentiles_are_weighted():
     fees = [TxFee("", 1500, 2000), TxFee("", 100, 400), TxFee("", 800, 1600)]
     assert feerate_percentiles(fees) == (1, 2, 2, 3, 3)
     assert feerate_percentiles([]) == (0, 0, 0, 0, 0)
+
+
+def test_weighted_percentiles_of_floats():
+    pairs = [(2.5, 30), (0.25, 10), (1.0, 60)]  # any order: sorted by value
+    assert weighted_percentiles(pairs) == (0.25, 1.0, 1.0, 2.5, 2.5)
+    assert weighted_percentiles([]) == ()
 
 
 @pytest.mark.parametrize(

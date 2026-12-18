@@ -3,8 +3,20 @@
 Producers (block or mempool fetchers) ``put`` rows on any thread; a writer thread runs
 ``run(root)``, batching each table's rows into ``root/<table>/<time_ns>-<id>.arrow`` files.
 Memory use is capped: ``put`` blocks while the buffer is full. A row is a dataclass (``TxFee``,
-``BlockFeeStats``, a mempool entry), a mapping (RPC JSON), or a type with a converter in
+``BlockFeeStats``, ``MempoolExit``), a mapping (RPC JSON), or a type with a converter in
 ``ROW_CONVERTERS`` (``Block``); keyword columns such as ``height`` are added to every row.
+
+Tables (``Table``), each keyed by ``KEYS``; a later row with the same key replaces an
+earlier one when read (a re-stored block, a reorg):
+    blocks         one row per block: header fields, tx_count, sizes, weight
+    block_fees     one row per block: getblockstats-style fee summary
+    tx_fees        one row per non-coinbase transaction: height, txid, fee, weight
+    mempool_stats  one row per block: the mempool just before it
+    mempool_txs    one row per mempool exit (mined or removed); a tx can exit twice
+
+Reading: ``load_table`` scans every part; ``load_range`` filters a height range and keeps
+the newest row per key; ``load_blocks`` joins the per-block tables; ``stored_heights`` lets
+a backfill resume; ``compact`` merges a table's parts into one (run it while nothing writes).
 
 Typical usage example:
 
@@ -15,7 +27,9 @@ Typical usage example:
         buffer.put(Table.TX_FEES, fees, height=height)
         buffer.put(Table.BLOCK_FEES, [stats])
     writer.join()  # closing lets the writer finish the last chunks
-    load_table(root, Table.TX_FEES).filter(pl.col("height") == height).collect()
+    load_blocks(root, 840_000, 840_999).collect()  # one row per block: header, fees, mempool
+    load_range(root, Table.TX_FEES, height, height).collect()
+    compact(root, Table.TX_FEES)
 """
 
 import dataclasses
@@ -36,7 +50,19 @@ from btc.block.block import Block
 from btc.utils.encoding import hash_to_hex
 from btc.utils.log import get_logger, log_error
 
-__all__ = ["ROW_CONVERTERS", "BufferClosed", "DataBuffer", "Table", "load", "load_table"]
+__all__ = [
+    "KEYS",
+    "ROW_CONVERTERS",
+    "BufferClosed",
+    "DataBuffer",
+    "Table",
+    "compact",
+    "load",
+    "load_blocks",
+    "load_range",
+    "load_table",
+    "stored_heights",
+]
 
 log = get_logger("storage")
 
@@ -51,7 +77,18 @@ class Table(StrEnum):
     BLOCKS = "blocks"
     BLOCK_FEES = "block_fees"
     TX_FEES = "tx_fees"
-    MEMPOOL = "mempool"
+    MEMPOOL_STATS = "mempool_stats"
+    MEMPOOL_TXS = "mempool_txs"
+
+
+KEYS: dict[str, tuple[str, ...] | None] = {
+    Table.BLOCKS: ("height",),
+    Table.BLOCK_FEES: ("height",),
+    Table.MEMPOOL_STATS: ("height",),
+    Table.TX_FEES: ("height", "txid"),
+    Table.MEMPOOL_TXS: None,  # the whole row: a tx can leave twice (a reorg re-adds it)
+}
+"""The columns that identify a row; rows with the same key keep the newest."""
 
 
 class BufferClosed(Exception):
@@ -93,23 +130,29 @@ def _to_row(row: Any) -> dict[str, Any]:
 
 def _to_frame(rows: Sequence[Any], columns: Mapping[str, Any]) -> pl.DataFrame:
     """One row per item, with the keyword columns first."""
-    return pl.DataFrame([{**columns, **_to_row(row)} for row in rows], infer_schema_length=None)
+    kind = type(rows[0])
+    native = dataclasses.is_dataclass(kind) and kind not in ROW_CONVERTERS
+    if native and all(type(row) is kind for row in rows):  # polars reads these ~4x faster
+        frame = pl.DataFrame(rows, infer_schema_length=None)
+    else:
+        frame = pl.DataFrame([_to_row(row) for row in rows], infer_schema_length=None)
+    if clash := columns.keys() & frame.columns:  # the columns are every row's keys
+        raise log_error(log, ValueError(f"keyword columns {sorted(clash)} are also row fields"))
+    for i, (name, value) in enumerate(columns.items()):
+        frame.insert_column(i, pl.Series(name, [value] * frame.height))
+    return frame
 
 
-def _write(root: Path, table: str, frame: pl.DataFrame) -> Path:
-    """Write a new part file; a temp name then a rename, so readers never see half a file."""
+def _write(root: Path, table: str, chunks: Sequence[pl.DataFrame]) -> Path:
+    """Write a table's chunks as one new part file, via a temp name: never half a file."""
     folder = root / table
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{time.time_ns()}-{uuid4().hex[:8]}{_SUFFIX}"
     tmp = path.with_suffix(".tmp")
+    frame = pl.concat(chunks, how="diagonal_relaxed")  # unions differing columns
     frame.write_ipc(tmp, compression=_COMPRESSION)
     tmp.replace(path)
     return path
-
-
-def _write_chunks(root: Path, table: str, chunks: Sequence[pl.DataFrame]) -> Path:
-    """Write a table's chunks as one file; "diagonal_relaxed" unions differing columns."""
-    return _write(root, table, pl.concat(chunks, how="diagonal_relaxed"))
 
 
 def load(path: str | Path) -> pl.DataFrame:
@@ -117,9 +160,84 @@ def load(path: str | Path) -> pl.DataFrame:
     return pl.read_ipc(path)
 
 
+def _parts(root: str | Path, table: str) -> list[Path]:
+    """A table's part files, oldest first: names start with the 19-digit time_ns."""
+    return sorted((Path(root) / table).glob(f"*{_SUFFIX}"))
+
+
 def load_table(root: str | Path, table: str) -> pl.LazyFrame:
-    """Scan every part file of a table; filter and select before ``collect()``."""
-    return pl.scan_ipc(Path(root) / table / f"*{_SUFFIX}")
+    """Scan every part file of a table, duplicates included; filter before ``collect()``."""
+    if not (parts := _parts(root, table)):
+        raise log_error(log, FileNotFoundError(f"no {table} files under {root}"))
+    return pl.scan_ipc(parts)
+
+
+def _dedup(frame: pl.LazyFrame, table: str) -> pl.LazyFrame:
+    return frame.unique(KEYS.get(table), keep="last", maintain_order=True)
+
+
+def load_range(
+    root: str | Path, table: str, start: int | None = None, end: int | None = None
+) -> pl.LazyFrame:
+    """A table's rows for heights start..end (inclusive), newest per key, by height.
+
+    Args:
+        root: The folder holding one subfolder per table.
+        table: The table, usually a ``Table``.
+        start: The lowest height; None for no bound.
+        end: The highest height; None for no bound.
+    """
+    frame = load_table(root, table)
+    if start is not None:
+        frame = frame.filter(pl.col("height") >= start)
+    if end is not None:
+        frame = frame.filter(pl.col("height") <= end)
+    return _dedup(frame, table).sort("height", maintain_order=True)
+
+
+def load_blocks(root: str | Path, start: int | None = None, end: int | None = None) -> pl.LazyFrame:
+    """One row per stored block: header and fee columns, plus ``mempool_*`` columns if any."""
+    fees = load_range(root, Table.BLOCK_FEES, start, end).drop("tx_count")
+    frame = load_range(root, Table.BLOCKS, start, end).join(fees, on="height")
+    if _parts(root, Table.MEMPOOL_STATS):  # null for blocks stored without follow
+        stats = load_range(root, Table.MEMPOOL_STATS, start, end)
+        stats = stats.rename(lambda c: c if c == "height" else f"mempool_{c}")
+        frame = frame.join(stats, on="height", how="left")
+    return frame.sort("height")
+
+
+def stored_heights(root: str | Path) -> set[int]:
+    """Heights stored whole: a block row, a fee row, and tx_fees rows unless coinbase-only.
+
+    Each table is flushed on its own clock, so after a hard crash a block can lack its
+    tx_fees rows; such a height doesn't count, and a backfill stores it again.
+    """
+    if not all(_parts(root, table) for table in (Table.BLOCKS, Table.BLOCK_FEES)):
+        return set()
+    fees = load_table(root, Table.BLOCK_FEES).select("height", "tx_count")
+    whole = fees.filter(pl.col("tx_count") == 1).select("height")  # no tx_fees rows to have
+    if _parts(root, Table.TX_FEES):
+        whole = pl.concat([whole, load_table(root, Table.TX_FEES).select("height").unique()])
+    heights = load_table(root, Table.BLOCKS).select("height")
+    heights = heights.join(fees, on="height", how="semi").join(whole, on="height", how="semi")
+    return set(heights.collect()["height"])
+
+
+def compact(root: str | Path, table: str) -> Path | None:
+    """Merge a table's parts into one, newest per key; None if there was at most one part.
+
+    The merged file takes the newest part's name, so parts written later still sort after
+    it. Readers are safe throughout; run it while no backfill writes to the table.
+    """
+    parts = _parts(root, table)
+    if len(parts) < 2:
+        return None
+    tmp = parts[-1].with_suffix(".tmp")
+    _dedup(pl.scan_ipc(parts), table).sink_ipc(tmp, compression=_COMPRESSION)
+    tmp.replace(parts[-1])
+    for part in parts[:-1]:
+        part.unlink()
+    return parts[-1]
 
 
 def _gil_enabled() -> bool:
@@ -200,7 +318,7 @@ class DataBuffer:
         by_table: dict[str, list[pl.DataFrame]] = {}
         for table, chunk in self.drain():
             by_table.setdefault(table, []).append(chunk)
-        return [_write_chunks(Path(root), table, chunks) for table, chunks in by_table.items()]
+        return [_write(Path(root), table, chunks) for table, chunks in by_table.items()]
 
     def run(self, root: str | Path, batch_rows: int = 100_000, max_delay: float = 60.0) -> None:
         """Writer loop for a thread: batch each table's rows into few, large files.
@@ -227,7 +345,7 @@ class DataBuffer:
                 rows = sum(chunk.height for chunk in pending[table])
                 if closed or rows >= batch_rows or now - since[table] >= max_delay:
                     start = time.perf_counter()
-                    path = _write_chunks(root, table, pending.pop(table))
+                    path = _write(root, table, pending.pop(table))
                     del since[table]
                     elapsed = time.perf_counter() - start
                     log.debug("wrote %d rows to %s in %.3fs", rows, path, elapsed)
@@ -252,8 +370,8 @@ class DataBuffer:
     def close(self) -> None:
         """Stop accepting rows; queued chunks can still be taken."""
         with self._lock:
-            log.info(f"Closing buffer: {self}")
             self._closed = True
+            log.info("closing buffer: %s", self)
             self._not_empty.notify_all()
             self._not_full.notify_all()
 

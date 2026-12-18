@@ -14,7 +14,7 @@ Typical usage example:
     stats.feerate_percentiles  # 10th, 25th, 50th, 75th, 90th, weighted by tx weight
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from io import SEEK_CUR, BytesIO
 from typing import Any
@@ -35,6 +35,7 @@ __all__ = [
     "prevout_values",
     "spent_values",
     "tx_fees",
+    "weighted_percentiles",
 ]
 
 log = get_logger("fees")
@@ -140,21 +141,30 @@ def tx_fees(block: Block, input_values: Sequence[Sequence[int]]) -> list[TxFee]:
     ]
 
 
-def feerate_percentiles(fees: Sequence[TxFee]) -> tuple[int, ...]:
-    """Fee rates at 10/25/50/75/90% of the weight, cheapest first (CalculatePercentilesByWeight)."""
-    if not fees:
-        return (0,) * len(PERCENTILES)
-    total = sum(fee.weight for fee in fees)
-    result: list[int] = []
+def weighted_percentiles[T: (int, float)](pairs: Iterable[tuple[T, int]]) -> tuple[T, ...]:
+    """Values at 10/25/50/75/90% of the total weight, smallest first; () when empty.
+
+    Args:
+        pairs: (value, weight) pairs, e.g. (fee rate, weight); any order.
+    """
+    ordered = sorted(pairs)
+    total = sum(weight for _, weight in ordered)
+    result: list[T] = []
     cumulative = 0
-    for feerate, weight in sorted((fee.feerate, fee.weight) for fee in fees):
+    for value, weight in ordered:
         cumulative += weight
         while len(result) < len(PERCENTILES):
             num, den = PERCENTILES[len(result)]
             if cumulative * den < total * num:  # cumulative < total * num / den, exactly
                 break
-            result.append(feerate)
+            result.append(value)
     return tuple(result)
+
+
+def feerate_percentiles(fees: Sequence[TxFee]) -> tuple[int, ...]:
+    """Fee rates at 10/25/50/75/90% of the weight, cheapest first (CalculatePercentilesByWeight)."""
+    zeros = (0,) * len(PERCENTILES)
+    return weighted_percentiles((fee.feerate, fee.weight) for fee in fees) or zeros
 
 
 def block_fee_stats(height: int, fees: Sequence[TxFee]) -> BlockFeeStats:

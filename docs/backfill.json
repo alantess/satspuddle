@@ -1,0 +1,266 @@
+{
+ "machine": {
+  "cpu": "AMD Ryzen Threadripper 7960X 24-Cores (24 cores / 48 threads)",
+  "ram": "123 GiB RAM",
+  "node": "Bitcoin Core 31.1.0, same machine",
+  "python": "Python 3.14.10 (GIL) / 3.14.9t (free-threaded)",
+  "blocks": "blocks 840,000\u2013840,999",
+  "date": "2026-12-17"
+ },
+ "repeat": 3,
+ "runs": [
+  {
+   "mode": "processes (GIL)",
+   "workers": 1,
+   "jobs": 4,
+   "blocks_per_s": 8.2,
+   "rates": [
+    8.1,
+    8.2,
+    8.2
+   ]
+  },
+  {
+   "mode": "processes (GIL)",
+   "workers": 2,
+   "jobs": 4,
+   "blocks_per_s": 15.2,
+   "rates": [
+    14.0,
+    15.2,
+    15.2
+   ]
+  },
+  {
+   "mode": "processes (GIL)",
+   "workers": 4,
+   "jobs": 4,
+   "blocks_per_s": 27.6,
+   "rates": [
+    28.1,
+    27.0,
+    27.6
+   ]
+  },
+  {
+   "mode": "processes (GIL)",
+   "workers": 8,
+   "jobs": 4,
+   "blocks_per_s": 40.1,
+   "rates": [
+    40.1,
+    28.9,
+    41.3
+   ]
+  },
+  {
+   "mode": "processes (GIL)",
+   "workers": 16,
+   "jobs": 4,
+   "blocks_per_s": 47.5,
+   "rates": [
+    48.1,
+    47.5,
+    45.0
+   ]
+  },
+  {
+   "mode": "threads (GIL)",
+   "workers": 1,
+   "jobs": 4,
+   "blocks_per_s": 8.0,
+   "rates": [
+    8.3,
+    8.0,
+    8.0
+   ]
+  },
+  {
+   "mode": "threads (GIL)",
+   "workers": 2,
+   "jobs": 4,
+   "blocks_per_s": 7.8,
+   "rates": [
+    7.8,
+    7.7,
+    7.8
+   ]
+  },
+  {
+   "mode": "threads (GIL)",
+   "workers": 4,
+   "jobs": 4,
+   "blocks_per_s": 7.1,
+   "rates": [
+    7.1,
+    7.2,
+    7.1
+   ]
+  },
+  {
+   "mode": "threads (GIL)",
+   "workers": 8,
+   "jobs": 4,
+   "blocks_per_s": 6.3,
+   "rates": [
+    6.3,
+    6.3,
+    6.2
+   ]
+  },
+  {
+   "mode": "threads (GIL)",
+   "workers": 16,
+   "jobs": 4,
+   "blocks_per_s": 5.5,
+   "rates": [
+    5.5,
+    5.5,
+    5.5
+   ]
+  },
+  {
+   "mode": "threads (free-threaded)",
+   "workers": 1,
+   "jobs": 4,
+   "blocks_per_s": 7.8,
+   "rates": [
+    7.8,
+    7.7,
+    7.9
+   ]
+  },
+  {
+   "mode": "threads (free-threaded)",
+   "workers": 2,
+   "jobs": 4,
+   "blocks_per_s": 13.5,
+   "rates": [
+    13.5,
+    13.2,
+    13.6
+   ]
+  },
+  {
+   "mode": "threads (free-threaded)",
+   "workers": 4,
+   "jobs": 4,
+   "blocks_per_s": 23.3,
+   "rates": [
+    23.3,
+    23.2,
+    23.7
+   ]
+  },
+  {
+   "mode": "threads (free-threaded)",
+   "workers": 8,
+   "jobs": 4,
+   "blocks_per_s": 35.0,
+   "rates": [
+    35.0,
+    31.1,
+    36.2
+   ]
+  },
+  {
+   "mode": "threads (free-threaded)",
+   "workers": 16,
+   "jobs": 4,
+   "blocks_per_s": 40.2,
+   "rates": [
+    45.3,
+    39.8,
+    40.2
+   ]
+  },
+  {
+   "mode": "processes (GIL)",
+   "workers": 8,
+   "jobs": 1,
+   "blocks_per_s": 36.0,
+   "rates": [
+    34.4,
+    36.0,
+    38.0
+   ]
+  },
+  {
+   "mode": "processes (GIL)",
+   "workers": 8,
+   "jobs": 2,
+   "blocks_per_s": 47.0,
+   "rates": [
+    47.0,
+    47.1,
+    43.2
+   ]
+  },
+  {
+   "mode": "processes (GIL)",
+   "workers": 8,
+   "jobs": 8,
+   "blocks_per_s": 41.7,
+   "rates": [
+    41.7,
+    33.1,
+    48.2
+   ]
+  },
+  {
+   "mode": "processes (GIL)",
+   "workers": 8,
+   "jobs": 16,
+   "blocks_per_s": 42.3,
+   "rates": [
+    41.1,
+    42.3,
+    42.3
+   ]
+  },
+  {
+   "mode": "threads (free-threaded)",
+   "workers": 8,
+   "jobs": 1,
+   "blocks_per_s": 27.1,
+   "rates": [
+    31.3,
+    27.1,
+    27.1
+   ]
+  },
+  {
+   "mode": "threads (free-threaded)",
+   "workers": 8,
+   "jobs": 2,
+   "blocks_per_s": 32.5,
+   "rates": [
+    32.5,
+    32.4,
+    32.6
+   ]
+  },
+  {
+   "mode": "threads (free-threaded)",
+   "workers": 8,
+   "jobs": 8,
+   "blocks_per_s": 35.4,
+   "rates": [
+    35.4,
+    37.6,
+    35.4
+   ]
+  },
+  {
+   "mode": "threads (free-threaded)",
+   "workers": 8,
+   "jobs": 16,
+   "blocks_per_s": 36.9,
+   "rates": [
+    36.3,
+    38.3,
+    36.9
+   ]
+  }
+ ]
+}

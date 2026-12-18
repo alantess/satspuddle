@@ -1,32 +1,41 @@
 """Store block, fee and mempool data on disk with DataBuffer, then read it back.
 
 Past blocks come over the node's REST interface (raw block + spent outputs, binary: far
-cheaper than getblock's JSON; the node needs ``-rest``). New blocks need ZMQ: ``follow``
-waits for each one, stores it and snapshots the mempool. The node only keeps the current
-mempool, so mempool history exists only for the time ``follow`` has been running.
+cheaper than getblock's JSON; the node needs ``-rest``). ``follow`` tracks the mempool over
+ZMQ ``sequence`` events (``MempoolTracker``) and, at each new block, stores the block, the
+mempool stats just before it and every transaction that left the mempool. The node only
+keeps the current mempool, so mempool history exists only while ``follow`` runs.
 
-    backfill START END ROOT   blocks START..END (inclusive): header, tx fees, fee stats
+    backfill START END ROOT   blocks START..END (inclusive): header, tx fees, fee stats;
+                              heights already stored are skipped
         --jobs N              blocks in flight per process (default 8)
         --procs P             processes, each taking every P-th height (default 1)
-    follow ROOT               each new block as it arrives, plus a mempool snapshot
-    show ROOT                 what's stored: row counts and a few rows per table
+        --threads T           threads instead (parallel only on free-threaded Python)
+    follow ROOT               each new block, mempool stats and mempool exits
+        --count N             stop after N blocks
+    compact ROOT              merge each table's files into one (while nothing writes)
+    show ROOT                 what's stored: row counts and the newest blocks
 
-Timings come from time.perf_counter: blocks per second and where the time went (stage
-times are summed over every task, so with --jobs they overlap); ``show`` times each read.
+mempool_txs rows carry the height of the block whose interval the exit fell in: the
+mining block, or the next block after a removal. mempool_stats.height is the block the
+snapshot preceded. Timings come from time.perf_counter (stage times are summed over every
+task, so with --jobs they overlap).
 
 Typical usage example:
 
     uv run python examples/store_blocks.py backfill 840000 840999 data/ --procs 8
     uv run python examples/store_blocks.py follow data/ --count 2
+    uv run python examples/store_blocks.py compact data/
     uv run python examples/store_blocks.py show data/
 """
 
 import argparse
+import sys
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Generator
-from concurrent.futures import ProcessPoolExecutor
+from collections.abc import Awaitable, Callable, Generator, Sequence
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -37,13 +46,29 @@ import psutil
 
 from btc.block.block import Block
 from btc.block.fees import block_fee_stats, spent_values, tx_fees
+from btc.mempool.tracker import MempoolTracker
 from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
-from btc.utils.storage import DataBuffer, Table, load_table
+from btc.utils.storage import (
+    DataBuffer,
+    Table,
+    compact,
+    load_blocks,
+    load_table,
+    stored_heights,
+)
 from btc.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
 
 type Times = defaultdict[str, float]  # seconds per stage
 
 PROGRESS_EVERY = 1000  # heights between progress lines, without --verbose
+SHOW_COLUMNS = (  # from load_blocks; the mempool ones only once follow has run
+    "height",
+    "tx_count",
+    "total_fee",
+    "avg_feerate",
+    "mempool_count",
+    "mempool_feerate_percentiles",
+)
 
 
 @contextmanager
@@ -66,15 +91,16 @@ async def store_block(
     height: int,
     block_hash: str,
     times: Times,
-    raw: bytes | None = None,
+    block: Block | None = None,
 ) -> None:
-    """Queue one block's header row, per-tx fees and fee stats; fetches it unless raw given."""
-    with timed(times, "fetch"):
-        if raw is None:
+    """Queue one block's header row, per-tx fees and fee stats; fetches it unless given."""
+    if block is None:
+        with timed(times, "fetch"):
             raw = await rpc.rest(f"block/{block_hash}.bin")
+        with timed(times, "parse"):
+            block = Block.deserialize(raw)
+    with timed(times, "fetch"):
         spent = await rpc.rest(f"spenttxouts/{block_hash}.bin")
-    with timed(times, "parse"):
-        block = Block.deserialize(raw)
     with timed(times, "fees"):
         fees = tx_fees(block, spent_values(spent))
         stats = block_fee_stats(height, fees)
@@ -84,17 +110,7 @@ async def store_block(
         buffer.put(Table.BLOCK_FEES, [stats])
 
 
-async def store_mempool(rpc: AsyncBitcoinRPC, buffer: DataBuffer, height: int, times: Times) -> int:
-    """Queue a snapshot of every waiting transaction; returns how many there were."""
-    with timed(times, "mempool rpc"):
-        entries = await rpc.call("getrawmempool", True)
-    with timed(times, "mempool queue"):
-        rows = [{"txid": txid, **entry} for txid, entry in entries.items()]
-        buffer.put(Table.MEMPOOL, rows, snapshot_time=int(time.time()), tip_height=height)
-    return len(rows)
-
-
-async def backfill(buffer: DataBuffer, heights: range, jobs: int, verbose: bool) -> Times:
+async def backfill(buffer: DataBuffer, heights: Sequence[int], jobs: int, verbose: bool) -> Times:
     """Store every height, jobs at a time; returns the summed stage times."""
     totals: Times = defaultdict(float)
     todo = iter(heights)  # shared: each height goes to exactly one worker
@@ -121,46 +137,65 @@ async def backfill(buffer: DataBuffer, heights: range, jobs: int, verbose: bool)
 async def follow(buffer: DataBuffer, count: int | None) -> None:
     async with (
         AsyncBitcoinRPC(RPCConfig.from_env()) as rpc,
-        ZMQSubscriber(ZMQConfig.from_env(), [Topic.RAWBLOCK]) as sub,
+        ZMQSubscriber(ZMQConfig.from_env(), [Topic.SEQUENCE]) as sub,
     ):
-        print("waiting for blocks (one every ~10 minutes; Ctrl+C stops and saves)")
+        tracker = MempoolTracker(rpc)
+        print("tracking the mempool; a block every ~10 minutes (Ctrl+C stops and saves)")
         seen = 0
-        async for msg in sub:
-            times: Times = defaultdict(float)
-            block_hash = Block.deserialize(msg.body).id()
-            height = (await rpc.call("getblockheader", block_hash))["height"]
-            await store_block(rpc, buffer, height, block_hash, times, raw=msg.body)
-            waiting = await store_mempool(rpc, buffer, height, times)
-            print(f"queued block {height} and a snapshot of {waiting} mempool txs: {fmt(times)}")
-            seen += 1
-            if count is not None and seen >= count:
-                return
+        try:
+            async for update in tracker.updates(sub):
+                times: Times = defaultdict(float)
+                block_hash = update.block.id()
+                await store_block(rpc, buffer, update.height, block_hash, times, update.block)
+                buffer.put(Table.MEMPOOL_TXS, update.exits, height=update.height)
+                mempool = "mempool not in sync yet"
+                if (stats := update.stats) is not None:
+                    buffer.put(Table.MEMPOOL_STATS, [stats])
+                    median = stats.feerate_percentiles[2]
+                    mempool = f"{stats.count:,} mempool txs, median {median:.2f} sat/vB"
+                mined = sum(e.mined for e in update.exits)
+                removed = len(update.exits) - mined
+                print(
+                    f"block {update.height}: {mempool}; {mined:,} mined, {removed:,} removed;"
+                    f" {fmt(times)}"
+                )
+                seen += 1
+                if count is not None and seen >= count:
+                    return
+        finally:  # exits since the last block belong to the next one
+            buffer.put(Table.MEMPOOL_TXS, tracker.take_exits(), height=tracker.height + 1)
+
+
+def compact_all(root: Path) -> None:
+    for table in Table:
+        files = len(list((root / table).glob("*.arrow")))
+        if (path := compact(root, table)) is None:
+            print(f"{table}: {files} file(s), nothing to merge")
+        else:
+            print(f"{table}: merged {files} files into {path.name}")
 
 
 def show(root: Path) -> None:
     for table in Table:
         files = list((root / table).glob("*.arrow"))
         if not files:
-            print(f"{table}: nothing stored yet\n")
+            print(f"{table}: nothing stored yet")
             continue
         start = time.perf_counter()
-        frame = load_table(root, table).collect()
+        rows = load_table(root, table).select(pl.len()).collect().item()
         elapsed = time.perf_counter() - start
         mib = sum(f.stat().st_size for f in files) / 2**20
         print(
-            f"{table}: {frame.height:,} rows from {len(files)} files ({mib:.1f} MiB)"
-            f" read in {elapsed * 1000:.0f} ms"
+            f"{table}: {rows:,} rows from {len(files)} files ({mib:.1f} MiB)"
+            f" counted in {elapsed * 1000:.0f} ms"
         )
-        print(frame.head(3), end="\n\n")
-    if any((root / Table.BLOCK_FEES).glob("*.arrow")):
-        print("fees per block, newest first:")
-        print(
-            load_table(root, Table.BLOCK_FEES)
-            .select("height", "tx_count", "total_fee", "avg_feerate", "feerate_percentiles")
-            .sort("height", descending=True)
-            .head(5)
-            .collect()
-        )
+    if not (heights := stored_heights(root)):
+        return
+    print(f"\n{len(heights):,} blocks stored, heights {min(heights):,} to {max(heights):,}")
+    start = time.perf_counter()
+    newest = load_blocks(root).tail(5).collect()
+    print(f"newest blocks, read in {(time.perf_counter() - start) * 1000:.0f} ms:")
+    print(newest.select(c for c in SHOW_COLUMNS if c in newest.columns))
 
 
 def run_with_writer[T](
@@ -179,23 +214,35 @@ def run_with_writer[T](
     return result
 
 
-def backfill_shard(root: Path, heights: range, jobs: int, verbose: bool, max_bytes: int) -> Times:
+def backfill_shard(
+    root: Path, heights: Sequence[int], jobs: int, verbose: bool, max_bytes: int
+) -> Times:
     """One process's share of a backfill, with its own buffer and writer."""
-    return run_with_writer(root, backfill, heights, jobs, verbose, max_bytes=max_bytes) or (
-        defaultdict(float)
-    )
+    times = run_with_writer(root, backfill, heights, jobs, verbose, max_bytes=max_bytes)
+    return times if times is not None else defaultdict(float)  # None: interrupted
 
 
-def run_backfill(root: Path, heights: range, jobs: int, procs: int, verbose: bool) -> None:
-    max_bytes = psutil.virtual_memory().available // (4 * procs)  # a quarter of RAM, shared
+def run_backfill(
+    root: Path, heights: range, jobs: int, procs: int, threads: int, verbose: bool
+) -> None:
+    """Backfill heights in procs processes or threads threads (one of them is 1)."""
+    stored = stored_heights(root)
+    todo = [height for height in heights if height not in stored]
+    print(f"skipping {len(heights) - len(todo):,} stored heights")
+    if not todo:
+        return
+    workers = max(procs, threads)
+    kind = "threads" if threads > 1 else "procs"  # threads run in parallel only without the GIL
+    max_bytes = psutil.virtual_memory().available // (4 * workers)  # a quarter of RAM, shared
     began = time.perf_counter()
-    if procs == 1:
-        results = [backfill_shard(root, heights, jobs, verbose, max_bytes)]
+    if workers == 1:
+        results = [backfill_shard(root, todo, jobs, verbose, max_bytes)]
     else:
-        with ProcessPoolExecutor(procs) as pool:
+        pool_type = ThreadPoolExecutor if threads > 1 else ProcessPoolExecutor
+        with pool_type(workers) as pool:
             futures = [  # interleaved shards: block sizes grow with height
-                pool.submit(backfill_shard, root, heights[i::procs], jobs, verbose, max_bytes)
-                for i in range(procs)
+                pool.submit(backfill_shard, root, todo[i::workers], jobs, verbose, max_bytes)
+                for i in range(workers)
             ]
             results = [future.result() for future in futures]
     elapsed = time.perf_counter() - began
@@ -205,10 +252,11 @@ def run_backfill(root: Path, heights: range, jobs: int, procs: int, verbose: boo
         for stage, seconds in times.items():
             totals[stage] += seconds
     summed = sum(totals.values()) or 1.0
-    blocks = len(heights)
+    blocks = len(todo)
     print(
         f"\n{blocks:,} blocks in {elapsed:.2f}s ({blocks / elapsed:.1f} blocks/s;"
-        f" {procs} procs x {jobs} jobs), saved to {root}/"
+        f" {workers} {kind} x {jobs} jobs, GIL {'on' if sys._is_gil_enabled() else 'off'}),"
+        f" saved to {root}/"
     )
     for stage, seconds in sorted(totals.items(), key=lambda item: -item[1]):
         print(f"  {stage:<8}{seconds:9.2f}s  {seconds / summed:6.1%} of task time")
@@ -223,11 +271,15 @@ def main() -> None:
     p.add_argument("end", type=int)
     p.add_argument("root", type=Path)
     p.add_argument("--jobs", "-j", type=int, default=8, help="blocks in flight per process")
-    p.add_argument("--procs", "-p", type=int, default=1, help="processes, each a share of heights")
+    workers = p.add_mutually_exclusive_group()
+    workers.add_argument("--procs", "-p", type=int, default=1, help="processes, each a share")
+    workers.add_argument("--threads", "-t", type=int, default=1, help="threads, each a share")
     p.add_argument("-v", "--verbose", action="store_true", help="one timing line per block")
-    p = modes.add_parser("follow", help="store new blocks and mempool snapshots over ZMQ")
+    p = modes.add_parser("follow", help="store new blocks, mempool stats and exits over ZMQ")
     p.add_argument("root", type=Path)
     p.add_argument("--count", type=int, help="stop after this many blocks")
+    p = modes.add_parser("compact", help="merge each table's files into one")
+    p.add_argument("root", type=Path)
     p = modes.add_parser("show", help="read back what's stored")
     p.add_argument("root", type=Path)
     args = parser.parse_args()
@@ -235,9 +287,11 @@ def main() -> None:
     match args.mode:
         case "backfill":
             heights = range(args.start, args.end + 1)
-            run_backfill(args.root, heights, args.jobs, args.procs, args.verbose)
+            run_backfill(args.root, heights, args.jobs, args.procs, args.threads, args.verbose)
         case "follow":
             run_with_writer(args.root, follow, args.count)
+        case "compact":
+            compact_all(args.root)
         case "show":
             show(args.root)
 

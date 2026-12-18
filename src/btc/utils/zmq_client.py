@@ -95,7 +95,7 @@ class ZMQMessage:
         topic: The topic it was published on.
         body: The payload: raw transaction or block bytes, a block hash, or a sequence event.
         seq: The topic's message counter, one higher for each message.
-        received_ns: When it arrived, in nanoseconds since the epoch.
+        received_ns: When recv() decoded it (not when ZMQ queued it), ns since the epoch.
     """
 
     topic: Topic
@@ -141,7 +141,8 @@ class ZMQSubscriber:
     """Receives the node's notifications on the given topics; use as an async context manager.
 
     Attributes:
-        dropped: Messages lost per topic, counted from gaps in the message counters.
+        dropped: Messages lost per topic, counted from gaps in the message counters;
+            a counter going back (node restart) counts as one.
     """
 
     def __init__(self, cfg: ZMQConfig, topics: Iterable[Topic]) -> None:
@@ -193,11 +194,12 @@ class ZMQSubscriber:
         seq = int.from_bytes(parts[2], "little")
         last = self._last_seq.get(topic)
         if last is not None and seq != (last + 1) % _COUNTER_MOD:
-            if seq == 0:
-                log.error("%s: counter reset to 0, the node probably restarted", topic)
+            missed = (seq - last - 1) % _COUNTER_MOD
+            if missed >= _COUNTER_MOD // 2:  # seq <= last, not across a wrap: a restart
+                missed = 1  # what was sent before the restart is unknown: count one
+                log.error("%s: counter went back %d -> %d, node restarted?", topic, last, seq)
             else:
-                missed = (seq - last - 1) % _COUNTER_MOD
-                self.dropped[topic] += missed
                 log.error("%s: %d messages dropped (counter %d -> %d)", topic, missed, last, seq)
+            self.dropped[topic] += missed
         self._last_seq[topic] = seq
         return ZMQMessage(topic, parts[1], seq, received_ns)
