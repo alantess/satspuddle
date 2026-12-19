@@ -1,18 +1,7 @@
 # SatsPuddle
 
-- Bitcoim implementation that parses transactions + blocks and checks them against your own node.
-- Provides an data API that pull blocks, fee stats, mempool snapshot from the node over RPC, REST, and ZMQ and stores them on disk.
-
-# Why SatsPuddle
-
-- You get clean, verified Bitcoin data from your own node, fast, in a form that is easy to read and replay.
-  - ✅ Validation against your Node -> Blocks, txid, merkle root, and per block fee == getblockstats
-  - ✅ Speed: Fetching over REST binary instead of JSON-RPC. Backfull can exceed 40+ blocks/s
-  - ✅ Fill Gaps: You get per tx fees, fee rates, sizes, and weights per block or a history of the mempool
-  - ✅ Offline: Data lands as compressed arrow files you can query with polar.
-  - ✅ Tiny: Think of take what you need and go. You only grab the data that you need and skip the rest.
-
-# Prerequisites
+- A pipeline to your bitcoin node.
+  - Backfill and follow blocks, fees, and mempool state from your own node -> store it as arrow and query offline.
 
 - **Python 3.14** (pinned in `.python-version`) and [uv](https://docs.astral.sh/uv/)
 - **A Bitcoin Core full node** (mainnet, not pruned) with these settings in `bitcoin.conf`:
