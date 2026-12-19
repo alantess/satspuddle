@@ -6,20 +6,12 @@
 Typical usage example:
 
     txid = double_sha256(tx.serialized_legacy())[::-1].hex()
-    pubkey_hash = hash160(pubkey.sec())
+    pubkey_hash = hash160(pubkey)  # a SEC-encoded public key
 """
 
 import hashlib
 
-__all__ = ["double_sha256", "hash160", "ripemd160", "sha1", "sha256"]
-
-
-def sha1(data: bytes) -> bytes:  # only OP_SHA1 uses it
-    return hashlib.sha1(data).digest()
-
-
-def ripemd160(data: bytes) -> bytes:
-    return hashlib.new("ripemd160", data).digest()
+__all__ = ["double_sha256", "hash160", "sha256"]
 
 
 def sha256(data: bytes) -> bytes:

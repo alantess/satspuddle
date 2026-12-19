@@ -34,7 +34,7 @@ RESULTS = REPO / "docs" / "backfill.json"
 CHART = REPO / "docs" / "backfill.png"
 RATE = re.compile(r"\(([\d.]+) blocks/s")
 
-MODES = {  # label -> (interpreter, flag); the order fixes each mode's color
+MODES = {  # results key -> (interpreter, flag); the order fixes each mode's color
     "processes (GIL)": ("gil", "--procs"),
     "threads (GIL)": ("gil", "--threads"),
     "threads (free-threaded)": ("nogil", "--threads"),
@@ -85,8 +85,8 @@ def machine(pythons: dict[str, str], start: int, end: int) -> dict[str, str]:
         "cpu": f"{cpu} ({psutil.cpu_count(logical=False)} cores / {os.cpu_count()} threads)",
         "ram": f"{psutil.virtual_memory().total / 2**30:.0f} GiB RAM",
         "node": f"Bitcoin Core {anyio.run(node_version).split()[-1]}, same machine",
-        "python": f"Python {python_version(pythons['gil'])} (GIL) / "
-        f"{python_version(pythons['nogil'])} (free-threaded)",
+        "gil_python": python_version(pythons["gil"]),
+        "nogil_python": python_version(pythons["nogil"]),
         "blocks": f"blocks {start:,}–{end:,}",
         "date": time.strftime("%Y-%m-%d"),
     }
@@ -124,6 +124,11 @@ def plot(results: dict, path: Path) -> None:
         (axes[0], "workers", {"jobs": BASE_JOBS}, MODES, f"Workers ({BASE_JOBS} blocks in flight each)"),
         (axes[1], "jobs", {"workers": BASE_WORKERS}, JOB_MODES, f"Blocks in flight per worker ({BASE_WORKERS} workers)"),
     )  # fmt: skip
+    m = results["machine"]
+    pythons = {
+        "gil": f"Python {m['gil_python']}, with GIL",
+        "nogil": f"Python {m['nogil_python']}, no GIL",
+    }
     for ax, x_key, fixed, modes, xlabel in panels:
         for mode in modes:
             points = sorted(
@@ -133,7 +138,9 @@ def plot(results: dict, path: Path) -> None:
             )
             xs, ys = zip(*points, strict=True)
             color = COLORS[list(MODES).index(mode)]  # color follows the mode in both panels
-            ax.plot(xs, ys, color=color, lw=2, marker="o", ms=8, mec=SURFACE, mew=2, label=mode)
+            interpreter, flag = MODES[mode]
+            label = f"{flag[2:]:<8} {pythons[interpreter]}"  # e.g. "procs  Python 3.14, with GIL"
+            ax.plot(xs, ys, color=color, lw=2, marker="o", ms=8, mec=SURFACE, mew=2, label=label)
             ax.annotate(f"{ys[-1]:.0f}", (xs[-1], ys[-1]), xytext=(9, 0),
                         textcoords="offset points", va="center", color=TEXT)  # fmt: skip
         ax.set_xscale("log", base=2)
@@ -148,13 +155,17 @@ def plot(results: dict, path: Path) -> None:
             ax.spines[side].set_visible(False)
     axes[0].set_ylabel("blocks / s")
     axes[0].set_ylim(bottom=0)
-    axes[0].legend(frameon=False, loc="upper left", labelcolor=TEXT)
-    m = results["machine"]
-    fig.suptitle(f"Backfill throughput, {m['blocks']}", x=0.06, ha="left", fontsize=15)
-    caption = " · ".join((m["cpu"], m["ram"], m["node"], m["python"], m["date"]))
+    axes[0].legend(loc="upper left", labelcolor=TEXT, prop={"family": "monospace"},
+                   facecolor=SURFACE, edgecolor=SURFACE, framealpha=1)  # fmt: skip
+    fig.suptitle(f"Backfill throughput, {m['blocks']}", x=0.06, y=0.975, ha="left", fontsize=15)
+    fig.text(0.06, 0.905, f"--procs scales on any Python; --threads scales only without the GIL"
+             f" (Python {m['nogil_python']}). With the GIL, more threads is slower.",
+             color=TEXT_2, fontsize=10.5)  # fmt: skip
+    versions = f"Python {m['gil_python']} (with GIL) / {m['nogil_python']} (free-threaded)"
+    caption = " · ".join((m["cpu"], m["ram"], m["node"], versions, m["date"]))
     note = f"REST fetch, median of {results['repeat']} runs per point, higher is better."
     fig.text(0.06, 0.015, f"{caption}\n{note}", color=TEXT_2, fontsize=9)
-    fig.tight_layout(rect=(0.03, 0.07, 1, 0.95))
+    fig.tight_layout(rect=(0.03, 0.07, 1, 0.93))
     path.parent.mkdir(exist_ok=True)
     fig.savefig(path, dpi=150)
     print(f"chart: {path}")

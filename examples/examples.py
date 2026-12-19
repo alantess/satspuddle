@@ -5,10 +5,9 @@ read the node's settings from the BTC_RPC_* / BTC_ZMQ_* env vars.
 
     ZMQ (live):
       mempool       parse new mempool transactions and name their output scripts
-      verify        verify the legacy (non-witness) inputs of new transactions
       blocks        decode the header of each new block (one every ~10 minutes)
     RPC (lookup):
-      tx TXID       a transaction's scripts, fee, and its legacy inputs verified
+      tx TXID       a transaction's fee, the outputs it spends and its output scripts
       block HEIGHT  a block's header, checked against the node's hash
 
 Typical usage example:
@@ -28,7 +27,6 @@ from btc.script.script import Script
 from btc.tx.fetch import get_parsed_transaction, prev_outputs
 from btc.tx.parser import parse_transaction
 from btc.tx.transaction import Transaction, TxOut
-from btc.tx.verify import verify_input
 from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
 from btc.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
 
@@ -53,16 +51,13 @@ def script_type(script: Script) -> str:
     return "other"
 
 
-def print_verified_inputs(tx: Transaction, spent: list[TxOut]) -> None:
-    """Verify each legacy input; SegWit and Taproot verification isn't written yet."""
+def print_inputs(tx: Transaction, spent: list[TxOut]) -> None:
+    """Print what each input spends: the amount and the spent output's script type."""
     for i, (tx_in, prev_output) in enumerate(zip(tx.inputs, spent, strict=True)):
         kind = script_type(prev_output.script_pubkey)
-        result = (
-            "skipped (witness)"
-            if tx_in.witness
-            else ("valid" if verify_input(tx, i, prev_output) else "INVALID")
+        print(
+            f"  input {i}: {prev_output.value:>12} sat  {kind:10} {'witness' if tx_in.witness else ''}"
         )
-        print(f"  input {i}: {prev_output.value:>12} sat  {kind:10} {result}")
 
 
 # --- ZMQ: live -----------------------------------------------------------------------
@@ -77,19 +72,6 @@ async def watch_mempool(count: int) -> None:
             print(f"{tx.id()}  {tx.vsize()} vB  {tx.tx_in_count} in  ->  {outputs}")
 
 
-async def verify_new_transactions(count: int) -> None:
-    """Verify the inputs of new mempool transactions that have a legacy input."""
-    async with ZMQSubscriber(ZMQConfig.from_env(), [Topic.RAWTX]) as sub:
-        checked = 0
-        while checked < count:
-            tx = parse_transaction((await sub.recv()).body.hex())
-            if tx.is_coinbase or all(tx_in.witness for tx_in in tx.inputs):
-                continue
-            print(tx.id())
-            print_verified_inputs(tx, await prev_outputs(tx))  # spent outputs: over RPC
-            checked += 1
-
-
 async def watch_blocks(count: int) -> None:
     """Print the header of each new block: its hash, parent, time and target bits."""
     async with ZMQSubscriber(ZMQConfig.from_env(), [Topic.RAWBLOCK]) as sub:
@@ -102,14 +84,14 @@ async def watch_blocks(count: int) -> None:
 
 
 async def show_transaction(txid: str) -> None:
-    """Print a transaction's scripts and fee, and verify its legacy inputs."""
+    """Print a transaction's fee, the outputs it spends and its output scripts."""
     tx = await get_parsed_transaction(txid)
     spent = await prev_outputs(tx)
     fee = tx.fee([prev_output.value for prev_output in spent])
     print(f"{tx.id()}  {tx.vsize()} vB  fee {fee} sat ({fee / tx.vsize():.1f} sat/vB)")
     for i, tx_out in enumerate(tx.outputs):
         print(f"  output {i}: {tx_out.value:>11} sat  {tx_out.script_pubkey.to_asm()}")
-    print_verified_inputs(tx, spent)
+    print_inputs(tx, spent)
 
 
 async def show_block(height: int) -> None:
@@ -127,7 +109,6 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     for name, about in (
         ("mempool", "ZMQ: new mempool transactions"),
-        ("verify", "ZMQ: verify new transactions"),
         ("blocks", "ZMQ: new block headers"),
     ):
         command = commands.add_parser(name, help=about)
@@ -139,8 +120,6 @@ def main() -> None:
     match args.command:
         case "mempool":
             anyio.run(watch_mempool, args.count)
-        case "verify":
-            anyio.run(verify_new_transactions, args.count)
         case "blocks":
             anyio.run(watch_blocks, args.count)
         case "tx":

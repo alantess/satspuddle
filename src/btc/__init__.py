@@ -1,7 +1,7 @@
 """A from-scratch Bitcoin implementation in Python.
 
-Subpackages: ``ecc`` (ECDSA signatures and verification), ``hash``, ``script``, ``tx``
-(transactions, parsing and fetching them from a node), ``block`` and ``utils``.
+Subpackages: ``hash``, ``script`` (parsing and reading scripts), ``tx`` (transactions,
+parsing and fetching them from a node), ``block`` (blocks and fees), ``mempool`` and ``utils``.
 
 Typical usage example:
 

@@ -4,21 +4,15 @@ from enum import IntEnum
 from typing import Final
 
 __all__ = [
-    "ANNEX_TAG",
     "DEFAULT_MAX_BYTES",
-    "LOCKTIME_MAX",
-    "LOCKTIME_THRESHOLD",
     "MAGNITUDE_MASK",
     "MAX_OPCODE",
-    "MAX_OPS_PER_SCRIPT",
     "MAX_PUBKEYS_PER_MULTISIG",
-    "MAX_PUBKEYS_PER_MULTI_A",
     "MAX_SCRIPT_ELEMENT_SIZE",
     "MAX_SCRIPT_SIZE",
-    "MAX_STACK_SIZE",
+    "SEC_COMPRESSED_SIZE",
+    "SEC_UNCOMPRESSED_SIZE",
     "SIGN_BIT",
-    "VALIDATION_WEIGHT_OFFSET",
-    "VALIDATION_WEIGHT_PER_SIGOP_PASSED",
     "OpCode",
 ]
 
@@ -27,39 +21,15 @@ __all__ = [
 # Maximum number of bytes pushable to the stack.
 MAX_SCRIPT_ELEMENT_SIZE: Final[int] = 520
 
-# Maximum number of non-push operations per script.
-MAX_OPS_PER_SCRIPT: Final[int] = 201
-
 # Maximum number of public keys per multisig.
 MAX_PUBKEYS_PER_MULTISIG: Final[int] = 20
-
-# Maximum number of keys in OP_CHECKSIGADD-based scripts, due to the BIP 342 stack limit.
-MAX_PUBKEYS_PER_MULTI_A: Final[int] = 999
 
 # Maximum script length in bytes.
 MAX_SCRIPT_SIZE: Final[int] = 10_000
 
-# Maximum number of values on the script interpreter stack.
-MAX_STACK_SIZE: Final[int] = 1000
-
-# nLockTime below this is a block height, otherwise a Unix timestamp
-# (Tue Nov 5 00:53:20 1985 UTC).
-LOCKTIME_THRESHOLD: Final[int] = 500_000_000
-
-# Maximum nLockTime. A lock time is the last invalid timestamp, so a transaction with
-# this one is never valid, unless lock time checking is disabled by setting every
-# input's sequence to SEQUENCE_FINAL.
-LOCKTIME_MAX: Final[int] = 0xFFFFFFFF
-
-# With at least two witness elements on an input, a last element whose first byte is
-# 0x50 is the annex: data with a meaning independent of the script.
-ANNEX_TAG: Final[int] = 0x50
-
-# Validation weight per passing signature (Tapscript only, BIP 342).
-VALIDATION_WEIGHT_PER_SIGOP_PASSED: Final[int] = 50
-
-# Weight budget added to the witness size (Tapscript only, BIP 342).
-VALIDATION_WEIGHT_OFFSET: Final[int] = 50
+# SEC1 public key sizes: prefix 02/03 (y's parity) and x, or prefix 04, x and y.
+SEC_COMPRESSED_SIZE: Final[int] = 33
+SEC_UNCOMPRESSED_SIZE: Final[int] = 65
 
 
 # --- opcodes -------------------------------------------------------------------

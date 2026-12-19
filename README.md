@@ -78,11 +78,12 @@ fees = load_range("data/", Table.TX_FEES, 840_000, 840_009).collect()
 
 ### Backfill performance
 
-![Backfill throughput: processes and free-threaded threads scale to ~40–48 blocks/s, threads with the GIL stay at 6–8](docs/backfill.png)
+![Backfill throughput: --procs on Python 3.14 (with GIL) reaches 48 blocks/s, --threads on Python 3.14t (no GIL) 40, --threads on Python 3.14 (with GIL) falls to 6](docs/backfill.png)
 
-Each point is the median of 3 backfills of blocks 840,000–840,999 into an empty folder, on
-an AMD Ryzen Threadripper 7960X (24 cores / 48 threads, 123 GiB RAM) with Bitcoin Core
-31.1 on the same machine. What to expect on yours:
+The chart compares two Python builds: regular **Python 3.14** (with the GIL) and
+free-threaded **Python 3.14t** (no GIL). Each point is the median of 3 backfills of blocks
+840,000–840,999 into an empty folder, on an AMD Ryzen Threadripper 7960X (24 cores / 48
+threads, 123 GiB RAM) with Bitcoin Core 31.1 on the same machine. What to expect on yours:
 
 - **One worker does ~8 blocks/s**, whatever the Python. The work is mostly parsing and fee
   math, so it is CPU-bound in Python.
@@ -91,6 +92,8 @@ an AMD Ryzen Threadripper 7960X (24 cores / 48 threads, 123 GiB RAM) with Bitcoi
 - **`--threads N` scales only on free-threaded Python** (`python3.14t`): 40 blocks/s at 16
   threads, in one process. With the GIL, threads take turns and get slower as you add them.
 - **`--jobs` (blocks in flight per worker) matters little past 2.** The default of 8 is fine.
+- **Which Python?** Regular 3.14 with `--procs` is the fastest (48 vs 40 blocks/s) and runs
+  every library. 3.14t only pays off when threads must share memory in one process.
 
 A rough guide: start with `--procs` at about a third of your cores, and stop raising it
 once blocks/s stops climbing. To reproduce the chart on your machine (it needs a
@@ -102,37 +105,23 @@ UV_PROJECT_ENVIRONMENT=.venv-ft uv sync --python 3.14t
 uv run python benchmarks/backfill_chart.py --gil .venv-gil/bin/python --nogil .venv-ft/bin/python
 ```
 
-What's planned next, phase by phase, is in [ROADMAP.md](ROADMAP.md).
-
 ## Directory structure
 
 ```
 src/btc/
-├── ecc/                  signatures (only verification imports this)
-│   ├── ecdsa.py          public keys and ECDSA verification over secp256k1 (OpenSSL)
-│   ├── signature.py      ECDSA signatures: strict and lax DER parsing, serialization
-│   └── constants.py      group order N, SEC key sizes
 ├── hash/
-│   ├── hashes.py         sha256, double_sha256, hash160, ripemd160, sha1
+│   ├── hashes.py         sha256, double_sha256, hash160
 │   ├── base58.py         Base58 and Base58Check
 │   └── merkle.py         Merkle root, with Core's duplicate-pair (mutation) check
-├── script/               Bitcoin Script (see script/README.md and script/TODO.md)
+├── script/               Bitcoin Script (see script/README.md)
 │   ├── script.py         Script, ScriptWitness, ScriptNum, templates, opcode reading and asm
-│   ├── interpreter.py    eval_script and verify_script (Core's EvalScript, VerifyScript)
-│   ├── ops.py            one handler per opcode
-│   ├── sigencoding.py    signature and key encoding rules (BIP 66, low S, hash types)
-│   ├── checker.py        SignatureChecker: the interpreter's questions to the transaction
-│   ├── errors.py         ScriptError and Core's error codes
-│   ├── flags.py          verification flags, SigVersion
-│   └── constants.py      opcodes and script limits
+│   ├── errors.py         ScriptError: a script that fails to parse
+│   └── constants.py      opcodes, script limits, key sizes
 ├── tx/                   transactions
 │   ├── transaction.py    data model: Transaction, TxIn, CoinbaseInput, TxOut, Outpoint
 │   ├── parser.py         raw bytes to Transaction, legacy and SegWit formats
 │   ├── fetch.py          fetch transactions from the node (cached)
-│   ├── sighash.py        legacy signature hash (what a signature signs)
-│   ├── checker.py        TransactionSignatureChecker: signatures and lock times of an input
-│   ├── verify.py         verify_transaction, verify_input (optional: runs the interpreter)
-│   └── constants.py      sighash types, SegWit marker and flag, coinbase limits
+│   └── constants.py      SegWit marker and flag, coinbase limits, weight
 ├── block/
 │   ├── block.py          Block and BlockHeader: parse, serialize, weight, Merkle check, difficulty
 │   ├── fees.py           per-tx fees and per-block fee stats, matching getblockstats

@@ -1,7 +1,7 @@
 """Bitcoin Script: scripts, script numbers and script errors, as in Bitcoin Core.
 
 A Script keeps its exact bytes and reads instructions from them on demand, so
-re-serializing never changes a txid. See README.md and TODO.md in this directory.
+re-serializing never changes a txid. See README.md in this directory.
 
 Typical usage example:
 
@@ -16,7 +16,6 @@ from collections.abc import Buffer, Iterator, Sequence
 from dataclasses import dataclass
 from typing import BinaryIO, Self
 
-from btc.ecc.constants import SEC_COMPRESSED_SIZE, SEC_UNCOMPRESSED_SIZE
 from btc.hash.hashes import hash160, sha256
 from btc.script.constants import (
     DEFAULT_MAX_BYTES,
@@ -25,6 +24,8 @@ from btc.script.constants import (
     MAX_PUBKEYS_PER_MULTISIG,
     MAX_SCRIPT_ELEMENT_SIZE,
     MAX_SCRIPT_SIZE,
+    SEC_COMPRESSED_SIZE,
+    SEC_UNCOMPRESSED_SIZE,
     SIGN_BIT,
     OpCode,
 )
@@ -312,38 +313,13 @@ class Script:
         while pc < len(self.raw):
             op = self.get_op(pc)
             if op is None:
-                # A script failure, not a bug: the interpreter and sigop counters expect these.
+                # A script failure, not a bug: sigop counting, has_valid_ops and to_asm expect these.
                 log.debug("bad opcode at byte %d of %d: push runs past the end", pc, len(self.raw))
                 raise ScriptError(
                     ScriptErrorCode.BAD_OPCODE, f"push at byte {pc} runs past the end of the script"
                 )
             opcode, data, pc = op
             yield opcode, data
-
-    def find_and_delete(self, pattern: Script) -> tuple[Self, int]:
-        """Remove each copy of pattern that starts where an opcode starts: Core's FindAndDelete.
-
-        Legacy CHECKSIG uses it to cut the signature out of the script it signs, since a
-        signature can't sign itself. Matching is on bytes, so a pattern can span several
-        opcodes, and it runs in a single pass. Returns (the new script, matches removed).
-        """
-        raw, needle = self.raw, pattern.raw
-        if not needle:
-            return self, 0
-        kept = bytearray()
-        found = pc = 0
-        while True:
-            while raw.startswith(needle, pc):  # pc is at an opcode boundary
-                pc += len(needle)
-                found += 1
-            op = get_script_op(raw, pc)
-            if op is None:  # the end, or a truncated push: keep the rest as it is
-                kept += raw[pc:]
-                break
-            next_pc = op[2]
-            kept += raw[pc:next_pc]
-            pc = next_pc
-        return (type(self)(bytes(kept)), found) if found else (self, 0)
 
     def get_sig_op_count(self, script_sig: Script) -> int:
         """Count the sigops this script_pubkey costs when script_sig spends it.
