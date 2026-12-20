@@ -10,8 +10,8 @@ C++ core on all of it. A warm-up pass loads everything into the OS's cache first
 waits for the drive. The node sends a block over ZMQ only when one is mined, so the same
 blocks are replayed through ZMQSubscriber from another process.
 
-Needs the node on this machine with ``-rest``, the BTC_RPC_* environment, the built C++ module,
-and a C++26 compiler (``c++``, or set CXX).
+Needs the node on this machine with ``-rest``, the BTC_RPC_* environment, and the C++ module built
+as in core/README.md.
 
 Typical usage example:
 
@@ -50,7 +50,6 @@ REPO = Path(__file__).resolve().parent.parent
 DOCS = REPO / "docs"
 RESULTS = DOCS / "block_speed.json"
 CORE = REPO / "core"
-CORE_SOURCES = ("hash/sha256", "block/block", "index/block_index", "arrow/arrow", "arrow/columns")
 PROCS = THREADS = 16
 MB = 1e6
 
@@ -206,14 +205,11 @@ def time_core(blocks_dir: Path, heights: range, threads: int) -> dict[str, Timin
     }
 
 
-def build_stages(folder: str) -> Path:
-    """Compile core_stages.cpp with the core's sources, optimized like bazel -c opt."""
-    program = Path(folder) / "core_stages"
-    sources = [REPO / "benchmarks/core_stages.cpp", *(CORE / f"{s}.cpp" for s in CORE_SOURCES)]
-    compiler = os.getenv("CXX", "c++")
-    command = [compiler, "-std=c++26", "-O2", f"-I{CORE}", *sources, "-lcrypto", "-o", program]
-    subprocess.run(command, check=True)
-    return program
+def build_stages() -> Path:
+    """Compile core_stages.cpp in the core's build folder, with the same options as the module."""
+    build = CORE / "build"
+    subprocess.run(["cmake", "--build", build, "--target", "core_stages"], check=True)
+    return build / "tools/core_stages"
 
 
 def time_stages(
@@ -485,11 +481,9 @@ def main() -> None:
     parser.add_argument("--plot", action="store_true", help=f"only redraw from {RESULTS.name}")
     args = parser.parse_args()
     if not args.plot:
-        with tempfile.TemporaryDirectory() as folder:
-            program = build_stages(folder)
-            results = run_all(
-                program, args.blocks_dir, args.start, args.count, args.sample, args.repeat
-            )
+        results = run_all(
+            build_stages(), args.blocks_dir, args.start, args.count, args.sample, args.repeat
+        )
         DOCS.mkdir(exist_ok=True)
         RESULTS.write_text(json.dumps(results, indent=1) + "\n")
     plot(json.loads(RESULTS.read_text()))

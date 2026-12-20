@@ -39,6 +39,7 @@ then load them without the node.
 ```bash
 uv run python examples/store_blocks.py backfill 840000 849999 data/ --procs 8  # past blocks, ~40/s; skips stored heights
 uv run python examples/store_blocks.py follow data/                           # new blocks + mempool, Ctrl+C to stop
+uv run python examples/store_blocks.py snapshot data/ --every 3600            # every waiting transaction, hourly (~16 MB each)
 uv run python examples/store_blocks.py compact data/                          # merge each table's files (while idle)
 uv run python examples/store_blocks.py show data/                             # what's stored, with read times
 ```
@@ -48,7 +49,7 @@ GIL, see [Backfill performance](#backfill-performance) and the
 [chart](docs/backfill.png).
 
 Each table is a folder of uncompressed Arrow IPC files under the root, memory-mapped on
-read (zero-copy); a block of ~5,000 transactions takes ~0.5 MB. The mempool
+read (zero-copy); a block of ~5,000 transactions takes ~0.5 MB. The `mempool_*`
 tables fill only while `follow` runs: the node keeps no mempool history.
 
 | Table           | One row per                       | Columns                                                                                                             |
@@ -58,6 +59,7 @@ tables fill only while `follow` runs: the node keeps no mempool history.
 | `tx_fees`       | non-coinbase transaction          | height, txid, fee (sats), weight                                                                                    |
 | `mempool_stats` | block, the mempool just before it | height, time, count, total_vsize, total_fee, fee-rate percentiles (float sat/vB), vsize above 0.5…100 sat/vB        |
 | `mempool_txs`   | transaction leaving the mempool   | height (the block it left in, or the next), txid, fee, vsize, weight, entry_time, entry_height, exit_time, mined, … |
+| `mempool`       | waiting transaction, per snapshot | height (the next block), time, txid, fee, vsize, weight, entry_time, entry_height, …                                |
 
 ```python
 from btc.utils.storage import Table, load_blocks, load_range
@@ -102,6 +104,15 @@ The columns are the same as in the tables above; the full list and the options a
 ![Parsing speed in blocks per second: RPC 7.6, REST 9.2, ZMQ 11.5, REST with 16 processes 66.5, C++ core 436 with 1 thread and 5,652 with 16](docs/parse_speed.png)
 
 ![Read and write speed in MB/s. Reading raw blocks: RPC 40, REST 99, ZMQ 2,414, C++ core 12,125 with 1 thread and 119,989 with 16. Writing fee rows: Python 269, C++ core 839 and 4,759, saving to the drive 1,431](docs/read_write_speed.png)
+
+### Try it
+
+Asks for a block range, loads it, shows the speed, CPU and memory used, then lets you look up
+blocks and transactions:
+
+```bash
+uv run python examples/examples.py core
+```
 
 ### Benchmark it yourself...
 

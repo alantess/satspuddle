@@ -13,6 +13,8 @@ keeps the current mempool, so mempool history exists only while ``follow`` runs.
         --threads T           threads instead (parallel only on free-threaded Python)
     follow ROOT               each new block, mempool stats and mempool exits
         --count N             stop after N blocks
+    snapshot ROOT             every transaction waiting in the mempool right now
+        --every S             again every S seconds, until Ctrl+C
     compact ROOT              merge each table's files into one (while nothing writes)
     show ROOT                 what's stored: row counts and the newest blocks
 
@@ -46,6 +48,7 @@ import psutil
 
 from btc.block.block import Block
 from btc.block.fees import block_fee_stats, spent_values, tx_fees
+from btc.mempool.mempool import fetch_mempool
 from btc.mempool.tracker import MempoolTracker
 from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
 from btc.utils.storage import (
@@ -166,6 +169,24 @@ async def follow(buffer: DataBuffer, count: int | None) -> None:
             buffer.put(Table.MEMPOOL_TXS, tracker.take_exits(), height=tracker.height + 1)
 
 
+async def snapshot(root: Path, every: float | None) -> None:
+    """Save every waiting transaction, once or every few seconds."""
+    buffer = DataBuffer()
+    async with AsyncBitcoinRPC(RPCConfig.from_env()) as rpc:
+        while True:
+            start = time.perf_counter()
+            height = await rpc.call("getblockcount") + 1  # the next block, as in mempool_stats
+            taken = int(time.time())
+            entries = await fetch_mempool(rpc)
+            buffer.put(Table.MEMPOOL, list(entries.values()), height=height, time=taken)
+            buffer.flush(root)
+            elapsed = time.perf_counter() - start
+            print(f"saved {len(entries):,} waiting transactions in {elapsed:.1f}s")
+            if every is None:
+                return
+            await anyio.sleep(max(every - elapsed, 0))
+
+
 def compact_all(root: Path) -> None:
     for table in Table:
         files = len(list((root / table).glob("*.arrow")))
@@ -278,6 +299,9 @@ def main() -> None:
     p = modes.add_parser("follow", help="store new blocks, mempool stats and exits over ZMQ")
     p.add_argument("root", type=Path)
     p.add_argument("--count", type=int, help="stop after this many blocks")
+    p = modes.add_parser("snapshot", help="store every transaction waiting in the mempool")
+    p.add_argument("root", type=Path)
+    p.add_argument("--every", type=float, help="seconds between snapshots; default: just one")
     p = modes.add_parser("compact", help="merge each table's files into one")
     p.add_argument("root", type=Path)
     p = modes.add_parser("show", help="read back what's stored")
@@ -290,6 +314,11 @@ def main() -> None:
             run_backfill(args.root, heights, args.jobs, args.procs, args.threads, args.verbose)
         case "follow":
             run_with_writer(args.root, follow, args.count)
+        case "snapshot":
+            try:
+                anyio.run(snapshot, args.root, args.every)
+            except KeyboardInterrupt:
+                print("stopping")
         case "compact":
             compact_all(args.root)
         case "show":

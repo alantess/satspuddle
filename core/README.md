@@ -8,10 +8,20 @@
 
 ## Build
 
-From `core/`, with Bazel and the OpenSSL headers (`libssl-dev`) installed; repeat after each C++ change:
+C++23, built with CMake and Ninja; Conan gets the dependencies (nanobind and OpenSSL). `uv sync`
+installs all three tools, so you only need GCC 15, `make` and `perl` (the last two build OpenSSL,
+once). From `core/`:
 
 ```bash
-bazel build -c opt //python:satspuddle_core && cp -f .bazel/bin/python/satspuddle_core.so ../src/btc/
+uv run conan build . -pr:a ./conan.profile --build=missing  # first time, or new dependencies
+uv run cmake --build build                                  # after each C++ change
+```
+
+Both write the module to `src/btc/satspuddle_core.so`. To use another compiler or C++ version,
+edit `conan.profile`. After changing a version in `conanfile.py`, update the pinned versions:
+
+```bash
+uv run conan lock create . -pr:a ./conan.profile --build=missing --lockfile-clean
 ```
 
 ## Python API

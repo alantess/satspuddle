@@ -1,0 +1,11 @@
+{
+    "version": "0.5",
+    "requires": [
+        "tsl-robin-map/1.4.0#5589ce7c75f1036d5dde91b744817cd5%1753346721.037",
+        "openssl/3.5.10#da9860195189fb3a5812dc3243ec7869%1796212377.441",
+        "nanobind/3.1.0#ddce13232d5071369030cb3d42a79b03%1790842662.102"
+    ],
+    "build_requires": [],
+    "python_requires": [],
+    "config_requires": []
+}

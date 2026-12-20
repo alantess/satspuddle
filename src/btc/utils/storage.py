@@ -13,6 +13,7 @@ earlier one when read (a re-stored block, a reorg):
     tx_fees        one row per non-coinbase transaction: height, txid, fee, weight
     mempool_stats  one row per block: the mempool just before it
     mempool_txs    one row per mempool exit (mined or removed); a tx can exit twice
+    mempool        one row per waiting transaction, for each snapshot (time)
 
 Reading: ``load_table`` scans every part; ``load_range`` filters a height range and keeps
 the newest row per key; ``load_blocks`` joins the per-block tables; ``stored_heights`` lets
@@ -81,6 +82,7 @@ class Table(StrEnum):
     TX_FEES = "tx_fees"
     MEMPOOL_STATS = "mempool_stats"
     MEMPOOL_TXS = "mempool_txs"
+    MEMPOOL = "mempool"
 
 
 KEYS: dict[str, tuple[str, ...] | None] = {
@@ -88,6 +90,7 @@ KEYS: dict[str, tuple[str, ...] | None] = {
     Table.BLOCK_FEES: ("height",),
     Table.MEMPOOL_STATS: ("height",),
     Table.TX_FEES: ("height", "txid"),
+    Table.MEMPOOL: ("time", "txid"),
     Table.MEMPOOL_TXS: None,  # the whole row: a tx can leave twice (a reorg re-adds it)
 }
 """The columns that identify a row; rows with the same key keep the newest."""

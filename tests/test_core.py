@@ -3,8 +3,7 @@
 They run on small fake block files (blockfiles.py), so no node is needed. Build the module
 first, from core/; without it these tests are skipped:
 
-    bazel build -c opt //python:satspuddle_core
-    cp -f .bazel/bin/python/satspuddle_core.so ../src/btc/
+    uv run conan build . -pr:a ./conan.profile --build=missing
 
 Typical usage example:
 

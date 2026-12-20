@@ -36,7 +36,10 @@ line-length = 100
 
 [dependency-groups]
 dev = [
+    "cmake>=4.5.1",
+    "conan>=2.35.0",
     "matplotlib>=3.11.2",
+    "ninja>=1.13.2",
     "pytest-benchmark>=5.3.1",
     "ruff>=0.17.7",
 ]
