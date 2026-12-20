@@ -277,8 +277,8 @@ def show_estimates(root: Path) -> None:
     """The newest answers of both estimators."""
     estimates = load_table(root, Table.FEE_ESTIMATES)
     newest = estimates.filter(pl.col("time") == pl.col("time").max()).collect()
-    print(f"newest fee estimates, in sat/vB, for block {newest['height'][0]:,}:")
-    print(newest.drop("height", "time"))
+    print("newest fee estimates, in sat/vB (height is the next block):")
+    print(newest.with_columns(pl.from_epoch("time").dt.replace_time_zone("UTC")))
 
 
 def run_with_writer[T](

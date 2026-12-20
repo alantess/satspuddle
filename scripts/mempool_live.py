@@ -15,6 +15,7 @@ Typical usage example:
 import argparse
 import time
 from collections import deque
+from datetime import UTC, datetime
 
 import anyio
 from rich.columns import Columns
@@ -64,17 +65,19 @@ def fee_bands(stats: MempoolStats) -> Table:
     return table
 
 
-async def estimates(rpc: AsyncBitcoinRPC) -> Table:
+async def estimates(rpc: AsyncBitcoinRPC, height: int) -> Table:
     table = Table(title="Node's fee estimates for the next 2 blocks", title_justify="left")
     table.add_column("sat/vB", style="bold cyan")
     table.add_column("economical", justify="right")
     table.add_column("conservative", justify="right")
+    asked = f"asked at {datetime.now(UTC):%H:%M:%S} UTC, next block {height:,}"
+    table.caption = Text(asked, style="table.caption")
     for estimator in ("block_policy", "mempool_policy"):
         try:
             answer = await fee_estimate(rpc, estimator)
         except EstimateUnavailable as e:
             table.add_row(estimator, "-", "-")
-            table.caption = Text(str(e), style="red")
+            table.caption.append(f"\n{e}", style="red")
         else:
             table.add_row(estimator, f"{answer.economical:.3f}", f"{answer.conservative:.3f}")
     return table
@@ -139,7 +142,10 @@ async def main(interval: float) -> None:
                 ours = Group(
                     summary(stats, change, tracker.height, sub.dropped.total()), fee_bands(stats)
                 )
-                node = Group(await estimates(rpc), health_table(await mempool_health(rpc)))
+                node = Group(
+                    await estimates(rpc, tracker.height + 1),
+                    health_table(await mempool_health(rpc)),
+                )
                 live.update(Group(Columns([ours, node]), recent_blocks(blocks)), refresh=True)
 
 
