@@ -39,6 +39,8 @@ fees = load_range("data/", Table.TX_FEES, 840_000, 840_009).collect()
 | `mempool`        | waiting transaction, per snapshot | height (the next block), time, txid, fee, vsize, weight, entry_time, …                                                                       |
 | `fee_estimates`  | estimator and target, each minute | height (the next block), time, estimator, target (blocks asked for), blocks (answered for), economical, conservative (sat/vB)                |
 
+Every time is in Unix seconds. `pl.from_epoch("time")` turns a column into dates and times (UTC).
+
 `fee_estimates` holds the answers of the node's own two estimators, each with a lower (economical) and a higher (conservative) fee rate:
 
 - `block_policy`: learned from how long past transactions took to confirm.
