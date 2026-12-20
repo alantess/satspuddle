@@ -1,6 +1,7 @@
 #include "index/block_index.hpp"
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
@@ -9,12 +10,12 @@
 #include <fcntl.h>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <system_error>
 #include <thread>
 #include <unistd.h>
-#include <unordered_map>
 #include <utility>
 
 namespace btc {
@@ -165,23 +166,43 @@ std::vector<Record> scan_undo(const fs::path &blocks_dir, const XorKey &key,
 
 const int kUnknown = -1;
 const int kOrphan = -2;
-struct HashKey {
-  std::size_t operator()(const Hash256 &hash) const noexcept {
-    std::size_t key;
-    std::memcpy(&key, hash.data(), sizeof key);
-    return key;
-  }
-};
+constexpr std::size_t kNone = std::numeric_limits<std::size_t>::max();
+
+// A block hash's first 8 bytes. They are as good as random, so they spread the
+// blocks evenly over a table.
+std::size_t first_bytes(const Hash256 &hash) noexcept {
+  std::size_t key;
+  std::memcpy(&key, hash.data(), sizeof key);
+  return key;
+}
 
 // Links blocks by prev_hash and returns the chain with the most work, one
-// location per height.
-std::vector<BlockLocation> build_chain(const std::vector<Found> &blocks,
-                                       std::size_t file_count) {
-  // If a block is stored twice, try_emplace keeps the first copy.
-  std::unordered_map<Hash256, std::size_t, HashKey> by_hash;
-  by_hash.reserve(blocks.size());
+// location per height. A block that is stored more than once gets all its
+// copies listed in `copies`.
+std::vector<BlockLocation>
+build_chain(const std::vector<Found> &blocks, std::size_t file_count,
+            std::map<int, std::vector<BlockCopy>> &copies) {
+  // A table that finds a block by its hash. The hash's first bytes pick the
+  // slot; if another block has it, the next slot is tried. With a million
+  // blocks this is several times faster than std::unordered_map, which
+  // allocates every entry on its own. Half the slots stay empty, so a search
+  // always ends.
+  const std::size_t mask = std::bit_ceil(2 * blocks.size()) - 1;
+  std::vector<std::size_t> table(mask + 1, kNone);
+  const auto slot = [&](const Hash256 &hash) -> std::size_t & {
+    std::size_t at = first_bytes(hash) & mask;
+    while (table[at] != kNone && blocks[table[at]].hash != hash)
+      at = (at + 1) & mask;
+    return table[at];
+  };
+  // If a block is stored twice, the first copy keeps the slot.
   for (std::size_t i = 0; i < blocks.size(); ++i)
-    by_hash.try_emplace(blocks[i].hash, i);
+    if (std::size_t &first = slot(blocks[i].hash); first == kNone)
+      first = i;
+
+  std::vector<std::size_t> parents(blocks.size()); // kNone: not in the files
+  for (std::size_t i = 0; i < blocks.size(); ++i)
+    parents[i] = slot(blocks[i].prev_hash);
 
   // Parents may be stored after their children, so for each block go up to an
   // ancestor with a known height, then come back down filling in the rest.
@@ -204,10 +225,9 @@ std::vector<BlockLocation> build_chain(const std::vector<Found> &blocks,
         height = -1; // at is genesis: the step down below makes it 0
         break;
       }
-      const auto parent = by_hash.find(blocks[at].prev_hash);
-      if (parent == by_hash.end())
+      if (parents[at] == kNone)
         break;
-      at = parent->second;
+      at = parents[at];
     }
     for (; !path.empty(); path.pop_back()) {
       const std::size_t at = path.back();
@@ -226,7 +246,7 @@ std::vector<BlockLocation> build_chain(const std::vector<Found> &blocks,
 
   // From the tip down to genesis.
   std::vector<BlockLocation> chain(static_cast<std::size_t>(heights[*tip]) + 1);
-  for (std::size_t at = *tip;;) {
+  for (std::size_t at = *tip;; at = parents[at]) {
     const Found &block = blocks[at];
     chain[static_cast<std::size_t>(heights[at])] = {.hash = block.hash,
                                                     .record = block.record,
@@ -235,7 +255,6 @@ std::vector<BlockLocation> build_chain(const std::vector<Found> &blocks,
                                                     .has_twin = false};
     if (heights[at] == 0)
       break;
-    at = by_hash.at(block.prev_hash);
   }
 
   // Undo records are written as blocks are connected: in height order, except
@@ -244,21 +263,68 @@ std::vector<BlockLocation> build_chain(const std::vector<Found> &blocks,
   for (std::size_t height = 1; height < chain.size(); ++height)
     chain[height].undo_rank = ranks[chain[height].file]++;
 
-  // Look for stale blocks whose undo data the main block could take for its
-  // own.
+  // What else is stored at the chain's heights: more copies of a main block,
+  // and stale blocks whose undo data the main block could take for its own.
+  std::vector<std::size_t> stale;
   for (std::size_t i = 0; i < blocks.size(); ++i) {
-    if (heights[i] < 1 || static_cast<std::size_t>(heights[i]) >= chain.size())
+    if (heights[i] < 0 || static_cast<std::size_t>(heights[i]) >= chain.size())
       continue;
     const auto height = static_cast<std::size_t>(heights[i]);
-    BlockLocation &main = chain[height];
-    if (blocks[i].hash != main.hash &&
-        blocks[i].prev_hash == chain[height - 1].hash &&
-        blocks[i].file == main.file &&
-        blocks[i].record.tx_count == main.record.tx_count &&
-        main.record.tx_count > 1)
+    const BlockLocation &main = chain[height];
+    if (blocks[i].hash == main.hash) {
+      if (blocks[i].file == main.file &&
+          blocks[i].record.offset == main.record.offset)
+        continue; // the copy the chain already has
+      std::vector<BlockCopy> &all = copies[heights[i]];
+      if (all.empty())
+        all.push_back({.file = main.file, .record = main.record});
+      all.push_back({.file = blocks[i].file, .record = blocks[i].record});
+    } else if (height > 0 && blocks[i].prev_hash == chain[height - 1].hash &&
+               blocks[i].record.tx_count == main.record.tx_count &&
+               main.record.tx_count > 1) {
+      stale.push_back(i);
+    }
+  }
+
+  // The stale block's undo data is in the undo file of its own block file.
+  // That makes it a twin if the main block's undo data is looked for there.
+  for (const std::size_t i : stale) {
+    BlockLocation &main = chain[static_cast<std::size_t>(heights[i])];
+    const auto more = copies.find(heights[i]);
+    const bool searched =
+        more == copies.end()
+            ? blocks[i].file == main.file
+            : std::ranges::contains(more->second, blocks[i].file,
+                                    &BlockCopy::file);
+    if (searched)
       main.has_twin = true;
   }
   return chain;
+}
+
+// Looks in one undo file for the undo data of `out`, starting at the record
+// where it is expected, and fills in the fees. Returns false if it isn't there.
+bool find_undo(const BlockFile &file, const std::vector<Record> &records,
+               std::size_t expected, Block &out,
+               std::vector<std::uint8_t> &buffer) {
+  Sha256 hasher;
+  // `expected` is almost always right. If not, go on and wrap around.
+  for (std::size_t i = 0; i < records.size(); ++i) {
+    const Record &record = records[(expected + i) % records.size()];
+    if (record.tx_count + 1 != out.transactions.size())
+      continue;
+    buffer.resize(record.size + kChecksumSize);
+    file.read(record.offset, buffer);
+    const Bytes undo = Bytes(buffer).first(record.size);
+    hasher.update(out.header.prev_hash);
+    hasher.update(undo);
+    if (std::ranges::equal(hasher.finish_double(),
+                           Bytes(buffer).last(kChecksumSize))) {
+      apply_undo(undo, out);
+      return true;
+    }
+  }
+  return false;
 }
 
 } // namespace
@@ -366,12 +432,16 @@ BlockIndex::BlockIndex(fs::path blocks_dir, std::span<const int> heights,
   parallel_for(file_count, threads, poll, [&](std::size_t i) {
     found[i] = scan_blocks(blocks_dir_, key_, static_cast<std::uint32_t>(i));
   });
+  std::size_t count = 0;
+  for (const std::vector<Found> &part : found)
+    count += part.size();
   std::vector<Found> blocks;
+  blocks.reserve(count); // or it is copied again each time it grows
   for (std::vector<Found> &part : found) {
     blocks.insert(blocks.end(), part.begin(), part.end());
     part = {}; // free its memory
   }
-  chain_ = build_chain(blocks, file_count);
+  chain_ = build_chain(blocks, file_count, copies_);
 
   // Near the tip the node may still switch to another branch.
   const int usable = best_height() - min_depth;
@@ -382,6 +452,9 @@ BlockIndex::BlockIndex(fs::path blocks_dir, std::span<const int> heights,
                       "reach {}, so the highest usable height is {}",
                       height, best_height(), usable));
     undo_records_[at(height).file]; // adds an empty list for this file
+    if (const auto more = copies_.find(height); more != copies_.end())
+      for (const BlockCopy &copy : more->second)
+        undo_records_[copy.file];
   }
 
   std::vector<std::uint32_t> files;
@@ -407,50 +480,63 @@ const BlockLocation &BlockIndex::at(int height) const {
 void BlockIndex::load(int height, Block &out,
                       std::vector<std::uint8_t> &buffer) const {
   const BlockLocation &block = at(height);
+
+  // Almost every block is stored once. A node that stopped without saving its
+  // own index stores the blocks it lost track of again, and keeps their undo
+  // data next to the new copy; a reindex keeps it next to the first one.
+  const BlockCopy only{.file = block.file, .record = block.record};
+  std::span<const BlockCopy> copies(&only, 1);
+  if (const auto found = copies_.find(height); found != copies_.end())
+    copies = found->second;
+
+  const BlockCopy *copy = copies.data(); // the one being read
   try {
     if (block.has_twin)
       throw DataError("a stale block has the same parent and transaction "
                       "count, so the fees could be wrong");
 
-    buffer.resize(block.record.size);
-    BlockFile(blocks_dir_, BlockFile::Kind::block, block.file, key_)
-        .read(block.record.offset, buffer);
-    parse_block(buffer, out);
-    if (out.hash != block.hash)
-      throw DataError("the block changed on disk");
+    for (;; ++copy) {
+      try {
+        buffer.resize(copy->record.size);
+        BlockFile(blocks_dir_, BlockFile::Kind::block, copy->file, key_)
+            .read(copy->record.offset, buffer);
+        parse_block(buffer, out);
+        if (out.hash != block.hash)
+          throw DataError("the block changed on disk");
+        break;
+      } catch (const DataError &) {
+        if (copy == &copies.back())
+          throw; // damaged, and there is no other copy
+      }
+    }
     if (out.transactions.size() == 1)
       return; // only a coinbase: no fees
 
-    const auto found = undo_records_.find(block.file);
-    if (found == undo_records_.end())
-      throw DataError("this height was not given to the index");
-    const std::vector<Record> &records = found->second;
-    if (records.empty())
-      throw DataError("no undo data: the node has not validated it yet");
-
-    const BlockFile file(blocks_dir_, BlockFile::Kind::undo, block.file, key_);
-    Sha256 hasher;
-    // undo_rank is almost always right. If not, go on and wrap around.
-    for (std::size_t i = 0; i < records.size(); ++i) {
-      const Record &record = records[(block.undo_rank + i) % records.size()];
-      if (record.tx_count + 1 != out.transactions.size())
+    // The undo data is in the undo file of the copy that the node uses.
+    bool any_records = false;
+    for (const BlockCopy &place : copies) {
+      const auto found = undo_records_.find(place.file);
+      if (found == undo_records_.end())
+        throw DataError("this height was not given to the index");
+      const std::vector<Record> &records = found->second;
+      if (records.empty())
         continue;
-      buffer.resize(record.size + kChecksumSize);
-      file.read(record.offset, buffer);
-      const Bytes undo = Bytes(buffer).first(record.size);
-      hasher.update(out.header.prev_hash);
-      hasher.update(undo);
-      if (std::ranges::equal(hasher.finish_double(),
-                             Bytes(buffer).last(kChecksumSize))) {
-        apply_undo(undo, out);
+      any_records = true;
+      const BlockFile file(blocks_dir_, BlockFile::Kind::undo, place.file,
+                           key_);
+      // undo_rank was worked out for the first copy's file.
+      const std::size_t expected =
+          &place == copies.data() ? block.undo_rank : 0;
+      if (find_undo(file, records, expected, out, buffer))
         return;
-      }
     }
+    if (!any_records)
+      throw DataError("no undo data: the node has not validated it yet");
     throw DataError("no matching undo data: not validated yet, or damaged");
   } catch (const DataError &error) {
     throw DataError(std::format("height {} ({}, offset {}): {}", height,
-                                file_name(BlockFile::Kind::block, block.file),
-                                block.record.offset, error.what()));
+                                file_name(BlockFile::Kind::block, copy->file),
+                                copy->record.offset, error.what()));
   }
 }
 

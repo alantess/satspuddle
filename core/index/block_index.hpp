@@ -29,6 +29,12 @@ struct BlockLocation {
   bool has_twin;           // a stale block
 };
 
+// One place where a block is stored.
+struct BlockCopy {
+  std::uint32_t file;
+  Record record;
+};
+
 // Handles the bytes -> Open , reads and step from record to record
 class BlockFile {
 public:
@@ -65,6 +71,8 @@ private:
   std::filesystem::path blocks_dir_;
   XorKey key_{};
   std::vector<BlockLocation> chain_;
+  // For the few blocks that are stored more than once: every copy, by height.
+  std::map<int, std::vector<BlockCopy>> copies_;
   std::map<std::uint32_t, std::vector<Record>> undo_records_;
 };
 

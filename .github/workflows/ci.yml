@@ -63,6 +63,23 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      - name: Check the C++ build tools
+        shell: bash
+        run: |
+          missing=0
+          for tool in gcc-15 g++-15 make perl; do
+            command -v "$tool" || { echo "::error::$tool is not installed on this runner"; missing=1; }
+          done
+          exit $missing
+
+      - name: Build the C++ core
+        # Without the module, tests/test_core.py would be skipped.
+        working-directory: core
+        env:
+          # Persistent, like the uv cache: OpenSSL is compiled only on the first run.
+          CONAN_HOME: ${{ runner.tool_cache }}/conan2
+        run: uv run conan build . -pr:a ./conan.profile --build=missing
+
       - name: Run tests
         # Explicit bash gives `-eo pipefail`, so a pytest failure still fails
         # the step even though its output is piped through tee.

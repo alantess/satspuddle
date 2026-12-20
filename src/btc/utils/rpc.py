@@ -185,7 +185,8 @@ class AsyncBitcoinRPC:
             raise
 
         if error := body.get("error"):
-            log.error("RPC %s failed: %s (code %s)", method, error["message"], error["code"])
+            reason = error["message"].partition("\n")[0]  # wrong arguments: a whole help page
+            log.error("RPC %s failed: %s (code %s)", method, reason, error["code"])
             raise RPCError(error["code"], error["message"])
         log.debug("%s took %.4fs", method, perf_counter() - start_time)  # not the result: huge
         return body["result"]

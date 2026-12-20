@@ -20,9 +20,11 @@ constexpr std::size_t kBatchBlocks = 2'000;
 
 // Returns `heights`, so it can run before the index is built.
 std::span<const int> check_arguments(std::span<const int> heights,
-                                     unsigned threads) {
+                                     unsigned threads, int min_depth) {
   if (threads < 1 || threads > kMaxThreads)
     throw DataError("threads must be 1 to 64");
+  if (min_depth < 0)
+    throw DataError("min_depth must be 0 or more");
   if (std::ranges::adjacent_find(heights, std::ranges::greater_equal{}) !=
       heights.end())
     throw DataError("heights must be increasing, without repeats");
@@ -49,8 +51,9 @@ std::vector<std::vector<int>> split(const BlockIndex &index,
 BlockPipeline::BlockPipeline(std::filesystem::path blocks_dir,
                              std::span<const int> heights, unsigned threads,
                              int min_depth, const Poll &poll)
-    : index_(std::move(blocks_dir), check_arguments(heights, threads),
-             min_depth, threads, poll),
+    : index_(std::move(blocks_dir),
+             check_arguments(heights, threads, min_depth), min_depth, threads,
+             poll),
       batches_(split(index_, heights)), window_(threads * kWindowPerThread),
       finished_(batches_.size()) {
   try {

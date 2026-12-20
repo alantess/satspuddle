@@ -35,7 +35,8 @@ __all__ = [
     "mempool_stats",
 ]
 
-FEERATE_LEVELS = (0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0)  # sat/vB, for vsize_above
+# In sat/vB, for vsize_above. Stored rows rely on this order: add new levels at the end.
+FEERATE_LEVELS = (0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 0.1, 0.2, 0.3)
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +122,7 @@ class MempoolStats:
         total_fee: Their summed base fees, in satoshis.
         feerate_percentiles: 10th, 25th, 50th, 75th and 90th percentile fee rates, sat/vB,
             weighted by vsize.
-        vsize_above: vbytes paying at least each FEERATE_LEVELS fee rate.
+        vsize_above: vbytes paying at least each FEERATE_LEVELS fee rate, in that order.
     """
 
     height: int

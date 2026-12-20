@@ -83,9 +83,14 @@ ArrowTable to_table(BlockFeeColumns &&columns) {
 
 void HexColumn::push(const Hash256 &hash) {
   constexpr char digits[] = "0123456789abcdef";
+  // Makes room for all 64 characters at once and writes them in place. Adding
+  // them one at a time checks the string's capacity for each.
+  const std::size_t start = chars.size();
+  chars.resize(start + 2 * hash.size());
+  char *out = chars.data() + start;
   for (const std::uint8_t byte : hash | std::views::reverse) {
-    chars += digits[byte >> 4];
-    chars += digits[byte & 0x0f];
+    *out++ = digits[byte >> 4];
+    *out++ = digits[byte & 0x0f];
   }
   offsets.push_back(static_cast<std::int64_t>(chars.size()));
 }

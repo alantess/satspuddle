@@ -7,10 +7,12 @@ Draws two charts in docs/ from docs/block_speed.json:
 
 The methods are timed on the same block range: the slow ones on blocks spread evenly over it, the
 C++ core on all of it. A warm-up pass loads everything into the OS's cache first, so no method
-waits for the drive. The node sends a block over ZMQ only when one is mined, so the same
-blocks are replayed through ZMQSubscriber from another process.
+waits for the drive. It drops the block files from the cache before that, so every run starts the
+same. The node sends a block over ZMQ only when one is mined, so the same blocks are replayed
+through ZMQSubscriber from another process.
 
-Needs the node on this machine with ``-rest``, the BTC_RPC_* environment, and the C++ module built
+Needs the node's block files on this machine, a node with ``-rest`` for RPC and REST (here or on
+another machine, as the BTC_RPC_* environment says; the charts tell which), and the C++ module built
 as in core/README.md.
 
 Typical usage example:
@@ -78,6 +80,11 @@ async def fetch_rpc(rpc: AsyncBitcoinRPC, block_hash: str) -> bytes:
 
 async def fetch_rest(rpc: AsyncBitcoinRPC, block_hash: str) -> bytes:
     return await rpc.rest(f"block/{block_hash}.bin")
+
+
+def node_place() -> str:
+    local = RPCConfig.from_env().host in ("127.0.0.1", "localhost", "::1")
+    return "on this machine" if local else "on another machine, over the LAN"
 
 
 def timing(start: float, count: int, size: int) -> Timing:
@@ -176,6 +183,13 @@ def time_zmq(blocks: Sequence[bytes], work: Callable[[bytes], None]) -> Timing:
     return result
 
 
+def drop_cache(blocks_dir: Path) -> None:
+    """Make the OS forget the block files: how they got into its cache changes the read speed."""
+    for path in blocks_dir.glob("blk*.dat"):
+        with path.open("rb") as file:
+            os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+
 def time_core(blocks_dir: Path, heights: range, threads: int) -> dict[str, Timing]:
     """The C++ core, up to Polars tables: always the whole job, fees included."""
     from btc.satspuddle_core import BlockPipeline  # here: --plot works without it
@@ -268,6 +282,7 @@ def run_all(
     few_hashes, many_hashes = anyio.run(get_hashes, few), anyio.run(get_hashes, many)
 
     print("warm-up (loads the blocks into the OS's cache)")
+    drop_cache(blocks_dir)
     time_core(blocks_dir, heights, THREADS)
     time_rest_procs(many_hashes)
     few_blocks = anyio.run(get_blocks, few_hashes)
@@ -308,6 +323,7 @@ def run_all(
     )
     return {
         "machine": f"{cpu} ({psutil.cpu_count(logical=False)} cores)",
+        "node": node_place(),
         "date": time.strftime("%Y-%m-%d"),
         "blocks": [start, start + count - 1],
         "sample": sample,
@@ -406,7 +422,7 @@ def plot(results: dict) -> None:
     first, last = results["blocks"]
     blocks = f"Blocks {first:,}–{last:,}"
     footer = f"{results['machine']} · {results['date']} · median of {results['repeat']} runs"
-    cached = "everything already in the OS's cache, node on the same machine"
+    cached = f"everything already in the OS's cache. RPC and REST: node {results['node']}"
 
     sources = {
         "rpc": ("RPC", "getblock, one at a time"),
@@ -420,7 +436,7 @@ def plot(results: dict) -> None:
     procs = {"rest_procs": ("REST", f"{PROCS} processes")}
 
     height = 6.8
-    fig, [ax] = new_figure(height, 1, "How fast can we parse blocks?",
+    fig, [ax] = new_figure(height, 1, "Parsing",
         "Get each block, parse it, and compute every transaction's id and weight."
         " Longer bars are faster.")  # fmt: skip
     draw_bars(

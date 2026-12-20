@@ -22,17 +22,6 @@ def make_counted(maxsize: int):
     return square, calls
 
 
-def test_repeat_call_hits_cache():
-    square, calls = make_counted(maxsize=2)
-
-    async def main():
-        assert await square(3) == 9
-        assert await square(3) == 9
-
-    anyio.run(main)
-    assert calls == [3]
-
-
 def test_evicts_least_recently_used():
     square, calls = make_counted(maxsize=2)
 

@@ -1,6 +1,6 @@
 # Built only when asked for by name: cmake --build build --target <name>
 
-# Can't link until check.cpp has a main().
+# Loads blocks without Python: for timings, sanitizer runs and damaged files.
 add_executable(check EXCLUDE_FROM_ALL check.cpp)
 target_link_libraries(check PRIVATE pipeline)
 

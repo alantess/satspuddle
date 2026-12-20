@@ -17,6 +17,7 @@ import pytest
 
 from btc.block.block import Block
 from btc.block.fees import BlockFeeStats
+from btc.mempool.estimates import FeeEstimate, MempoolHealth
 from btc.mempool.mempool import MempoolStats
 from btc.utils.storage import (
     BufferClosed,
@@ -146,7 +147,7 @@ def test_load_range_is_inclusive_and_newest_wins(tmp_path):
     assert frame.select("height", "total_fee").rows() == [(1, 1), (2, 2), (3, 3)]
 
 
-def test_load_blocks_joins_fees_and_optional_mempool_stats(tmp_path):
+def test_load_blocks_joins_fees_and_optional_mempool_tables(tmp_path):
     blocks = [{"hash": str(h), "tx_count": 7} for h in range(3)]
     write_part(tmp_path, Table.BLOCKS, blocks[:2], height=1)  # heights 1, 1: newest wins
     write_part(tmp_path, Table.BLOCKS, blocks[2:], height=2)
@@ -160,6 +161,11 @@ def test_load_blocks_joins_fees_and_optional_mempool_stats(tmp_path):
     frame = load_blocks(tmp_path).collect()
     assert frame["mempool_count"].to_list() == [None, 5]
     assert "mempool_height" not in frame.columns
+
+    write_part(tmp_path, Table.MEMPOOL_HEALTH, [MempoolHealth(1, 8, 4), MempoolHealth(9, 8, 4)])
+    frame = load_blocks(tmp_path).collect()
+    assert frame["mempool_txs_weight"].to_list() == [4, None]
+    assert "block_weight" not in frame.columns  # total_weight has it
 
 
 def test_stored_heights_needs_every_row_of_a_block(tmp_path):
@@ -184,3 +190,12 @@ def test_compact_merges_parts_into_the_newest(tmp_path):
     assert compact(tmp_path, Table.BLOCK_FEES) == newest
     assert list((tmp_path / Table.BLOCK_FEES).iterdir()) == [newest]
     assert load(newest).select("height", "total_fee").sort("height").rows() == [(1, 2), (2, 3)]
+
+
+def test_compact_keeps_the_estimates_of_every_time_and_target(tmp_path):
+    asked = [("block_policy", 2), ("block_policy", 6), ("mempool_policy", 2)]
+    estimates = [FeeEstimate(estimator, target, target, 0.1, 0.2) for estimator, target in asked]
+    for taken in (1, 2):
+        write_part(tmp_path, Table.FEE_ESTIMATES, estimates, height=9, time=taken)
+    compact(tmp_path, Table.FEE_ESTIMATES)
+    assert load_range(tmp_path, Table.FEE_ESTIMATES, 9, 9).collect().height == 6

@@ -3,21 +3,25 @@
 
 #include "hash/sha256.hpp"
 
-#include <openssl/evp.h>
+// OpenSSL calls these functions deprecated and points to its EVP interface.
+// That one costs more per call, and every transaction id and Merkle pair is two
+// short hashes: with it, loading was about 6% slower.
+#define OPENSSL_SUPPRESS_DEPRECATED
+#include <openssl/sha.h>
 
 #include <stdexcept>
 
 namespace btc {
 namespace {
 
-// OpenSSL returns 1 on success. Hashing only fails if OpenSSL itself is broken
-// or out of memory, never because of the data.
+// OpenSSL returns 1 on success. Hashing only fails if OpenSSL itself is broken,
+// never because of the data.
 void check(int result) {
   if (result != 1)
     throw std::runtime_error("OpenSSL SHA-256 failed");
 }
 
-// One per thread: creating an OpenSSL context costs more than a short hash.
+// One per thread: allocating a context costs more than a short hash.
 Sha256 &thread_hasher() {
   thread_local Sha256 hasher;
   return hasher;
@@ -25,23 +29,20 @@ Sha256 &thread_hasher() {
 
 } // namespace
 
-void Sha256::FreeContext::operator()(evp_md_ctx_st *ctx) const noexcept {
-  EVP_MD_CTX_free(ctx);
+void Sha256::FreeContext::operator()(SHA256state_st *ctx) const noexcept {
+  delete ctx;
 }
 
-Sha256::Sha256() : ctx_(EVP_MD_CTX_new()) {
-  check(ctx_ != nullptr);
-  check(EVP_DigestInit_ex(ctx_.get(), EVP_sha256(), nullptr));
-}
+Sha256::Sha256() : ctx_(new SHA256_CTX) { check(SHA256_Init(ctx_.get())); }
 
 void Sha256::update(Bytes data) {
-  check(EVP_DigestUpdate(ctx_.get(), data.data(), data.size()));
+  check(SHA256_Update(ctx_.get(), data.data(), data.size()));
 }
 
 Hash256 Sha256::finish() {
   Hash256 hash;
-  check(EVP_DigestFinal_ex(ctx_.get(), hash.data(), nullptr));
-  check(EVP_DigestInit_ex(ctx_.get(), nullptr, nullptr)); // start over
+  check(SHA256_Final(hash.data(), ctx_.get()));
+  check(SHA256_Init(ctx_.get())); // start over
   return hash;
 }
 

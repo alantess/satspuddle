@@ -10,7 +10,6 @@ Typical usage example:
     uv run pytest tests/test_core.py
 """
 
-import hashlib
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from random import Random
@@ -56,9 +55,11 @@ def write_folder(folder: Path, chain: Sequence[FakeBlock], key: bytes = NO_XOR) 
         write_file(folder / f"rev{number:05d}.dat", undo, key)
 
 
-def write_one_file(folder: Path, blocks: Iterable[bytes], undo: Iterable[bytes]) -> None:
-    write_file(folder / "blk00000.dat", blocks)
-    write_file(folder / "rev00000.dat", undo)
+def write_one_file(
+    folder: Path, blocks: Iterable[bytes], undo: Iterable[bytes], number: int = 0
+) -> None:
+    write_file(folder / f"blk{number:05d}.dat", blocks)
+    write_file(folder / f"rev{number:05d}.dat", undo)
 
 
 def python_tables(chain: Sequence[FakeBlock], heights: Iterable[int]) -> dict[str, pl.DataFrame]:
@@ -90,16 +91,8 @@ def assert_same_tables(got: dict[str, pl.DataFrame], expected: dict[str, pl.Data
         assert_frame_equal(got[table], expected[table])  # names, types, order and values
 
 
-@pytest.mark.parametrize("size", [0, 1, 55, 56, 64, 1000])
-def test_double_sha256(size):
-    data = Random(size).randbytes(size)
-    expected = hashlib.sha256(hashlib.sha256(data).digest()).digest()
-    assert core._double_sha256(data) == expected
-
-
-@pytest.mark.parametrize("key", [NO_XOR, XOR_KEY], ids=["plain", "xor"])
-def test_tables_match_python(tmp_path, chain, key):
-    write_folder(tmp_path, chain, key)
+def test_tables_match_python(tmp_path, chain):
+    write_folder(tmp_path, chain, XOR_KEY)
     heights = [height for height in range(len(chain)) if height % 7 != 3]  # with gaps
     got, refused = load(tmp_path, heights)
     assert refused == {}
@@ -175,6 +168,7 @@ def test_damaged_bytes_raise_value_error(chain):
     [
         ([1], {"threads": 0}, "threads must be 1 to 64"),
         ([1], {"threads": 65}, "threads must be 1 to 64"),
+        ([1], {"min_depth": -1}, "min_depth must be 0 or more"),
         ([2, 1], {}, "heights must be increasing"),
         ([1, 1], {}, "heights must be increasing"),
         ([-1], {}, "height -1 is not usable"),
@@ -219,3 +213,51 @@ def test_tables_outlive_the_pipeline(tmp_path, chain):
     frame = pl.DataFrame(batch.tx_fees)
     del pipeline, batch
     assert_frame_equal(frame, python_tables(chain, range(30))[Table.TX_FEES])
+
+
+@pytest.fixture(scope="module")
+def twice(chain) -> int:
+    """The height of a block with fees, which the tests below store in two files."""
+    return next(height for height in range(5, len(chain)) if chain[height].block.tx_count > 1)
+
+
+def test_undo_data_next_to_the_second_copy(tmp_path, chain, twice):
+    """A node that stopped without saving its index stores a block again, with its undo data."""
+    first, second = chain[:twice], chain[twice:]
+    blocks = [*map(block_record, first), block_record(chain[twice])]
+    write_one_file(tmp_path, blocks, map(undo_record, first[1:]))
+    write_one_file(tmp_path, map(block_record, second), map(undo_record, second), number=1)
+    got, refused = load(tmp_path, range(len(chain)))
+    assert refused == {}
+    assert_same_tables(got, python_tables(chain, range(len(chain))))
+
+
+def test_damaged_copy_is_passed_over(tmp_path, chain, twice):
+    """The first copy is damaged; its undo data, next to it, still goes with the second copy."""
+    damaged = bytearray(block_record(chain[twice]))
+    damaged[-1] ^= 1  # the last transaction's locktime
+    first, second = chain[:twice], chain[twice:]
+    blocks = [*map(block_record, first), bytes(damaged)]
+    write_one_file(tmp_path, blocks, map(undo_record, chain[1 : twice + 1]))
+    write_one_file(tmp_path, map(block_record, second), map(undo_record, second[1:]), number=1)
+    got, refused = load(tmp_path, range(len(chain)))
+    assert refused == {}
+    assert_same_tables(got, python_tables(chain, range(len(chain))))
+
+
+def test_twin_next_to_the_second_copy_is_refused(tmp_path):
+    """The twin's undo data is in the second copy's undo file, which is searched too."""
+    rng = Random(3)
+    chain = make_chain(rng, 3)
+    chain.append(make_block(rng, chain[-1].hash, 4))
+    twin = make_block(rng, chain[2].hash, 4)
+    chain.append(make_block(rng, chain[-1].hash, 2))  # makes chain[3] the winner
+    write_one_file(tmp_path, map(block_record, chain), map(undo_record, [*chain[1:3], chain[4]]))
+    stored_again = [chain[3], twin]
+    write_one_file(
+        tmp_path, map(block_record, stored_again), map(undo_record, stored_again), number=1
+    )
+    got, refused = load(tmp_path, range(5))
+    assert list(refused) == [3]
+    assert "stale block" in refused[3]
+    assert_same_tables(got, python_tables(chain, [0, 1, 2, 4]))

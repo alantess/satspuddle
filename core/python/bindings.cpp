@@ -123,7 +123,7 @@ nb::bytes double_sha256(const nb::bytes &data) {
 
 } // namespace
 
-// The name here must match the file name: satspuddle_core.so.
+// The name here must match the start of the file name: satspuddle_core.*.so.
 NB_MODULE(satspuddle_core, m) {
   m.doc() = "Reads Bitcoin Core's block files into Arrow tables.";
   nb::register_exception_translator(translate_system_error);

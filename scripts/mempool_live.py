@@ -2,8 +2,9 @@
 """Watch the node's mempool live in the terminal (rich Live tables over ZMQ ``sequence``).
 
 Seeds the mempool over RPC, then follows ZMQ events with MempoolTracker; the tables are
-redrawn every --interval seconds. Needs ``zmqpubsequence`` in bitcoin.conf and the same
-BTC_RPC_* / BTC_ZMQ_* environment as the rest of the project. Ctrl+C to stop.
+redrawn every --interval seconds, with the node's fee estimates and the mempool's health.
+Needs Bitcoin Core 32, ``zmqpubsequence`` in bitcoin.conf and the same BTC_RPC_* / BTC_ZMQ_*
+environment as the rest of the project. Ctrl+C to stop.
 
 Typical usage example:
 
@@ -16,12 +17,21 @@ import time
 from collections import deque
 
 import anyio
+from rich.columns import Columns
 from rich.console import Group
 from rich.live import Live
 from rich.table import Table
 from rich.text import Text
 
 from btc.block.fees import PERCENTILES
+from btc.mempool.estimates import (
+    MIN_SHARE,
+    EstimateUnavailable,
+    MempoolHealth,
+    fee_estimate,
+    mempool_health,
+    mempool_share,
+)
 from btc.mempool.mempool import FEERATE_LEVELS, MempoolStats, mempool_stats
 from btc.mempool.tracker import BlockUpdate, MempoolTracker
 from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
@@ -49,8 +59,36 @@ def fee_bands(stats: MempoolStats) -> Table:
     table.add_column("sat/vB", justify="right", style="bold cyan")
     table.add_column("vsize (MvB)", justify="right")
     table.add_column("blocks to clear", justify="right")
-    for level, vsize in zip(FEERATE_LEVELS, stats.vsize_above, strict=True):
+    for level, vsize in sorted(zip(FEERATE_LEVELS, stats.vsize_above, strict=True)):
         table.add_row(f"≥ {level:g}", f"{vsize / 1e6:,.2f}", f"{vsize / BLOCK_VSIZE:,.1f}")
+    return table
+
+
+async def estimates(rpc: AsyncBitcoinRPC) -> Table:
+    table = Table(title="Node's fee estimates for the next 2 blocks", title_justify="left")
+    table.add_column("sat/vB", style="bold cyan")
+    table.add_column("economical", justify="right")
+    table.add_column("conservative", justify="right")
+    for estimator in ("block_policy", "mempool_policy"):
+        try:
+            answer = await fee_estimate(rpc, estimator)
+        except EstimateUnavailable as e:
+            table.add_row(estimator, "-", "-")
+            table.caption = Text(str(e), style="red")
+        else:
+            table.add_row(estimator, f"{answer.economical:.3f}", f"{answer.conservative:.3f}")
+    return table
+
+
+def health_table(health: list[MempoolHealth]) -> Table:
+    table = Table(title="Mempool health", title_justify="left", show_footer=True)
+    share = mempool_share(health)
+    color = "green" if share >= MIN_SHARE else "red"
+    table.add_column("mined block", "all", justify="right", style="bold cyan")
+    table.add_column("was in the mempool", Text(f"{share:.1%}", style=color), justify="right")
+    for block in health:
+        table.add_row(f"{block.height:,}", f"{mempool_share([block]):.1%}")
+    table.caption = f"mempool_policy needs {MIN_SHARE:.0%}"
     return table
 
 
@@ -98,14 +136,11 @@ async def main(interval: float) -> None:
                 )
                 change = stats.count - (last_count if last_count is not None else stats.count)
                 last_count = stats.count
-                live.update(
-                    Group(
-                        summary(stats, change, tracker.height, sub.dropped.total()),
-                        fee_bands(stats),
-                        recent_blocks(blocks),
-                    ),
-                    refresh=True,
+                ours = Group(
+                    summary(stats, change, tracker.height, sub.dropped.total()), fee_bands(stats)
                 )
+                node = Group(await estimates(rpc), health_table(await mempool_health(rpc)))
+                live.update(Group(Columns([ours, node]), recent_blocks(blocks)), refresh=True)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@
 #include <span>
 #include <string>
 
-struct evp_md_ctx_st; // OpenSSL's EVP_MD_CTX
+struct SHA256state_st; // OpenSSL's SHA256_CTX
 
 namespace btc {
 
@@ -26,9 +26,9 @@ public:
 
 private:
   struct FreeContext {
-    void operator()(evp_md_ctx_st *ctx) const noexcept;
+    void operator()(SHA256state_st *ctx) const noexcept;
   };
-  std::unique_ptr<evp_md_ctx_st, FreeContext> ctx_;
+  std::unique_ptr<SHA256state_st, FreeContext> ctx_;
 };
 
 Hash256 sha256(Bytes data);

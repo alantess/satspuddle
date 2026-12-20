@@ -1,13 +1,14 @@
 {
  "machine": "AMD Ryzen Threadripper 7960X 24-Cores (24 cores)",
- "date": "2026-12-19",
+ "node": "on another machine, over the LAN",
+ "date": "2026-12-19, C++ core 2026-12-20",
  "blocks": [
   840000,
   842999
  ],
  "sample": 100,
  "repeat": 3,
- "index_seconds": 0.4968464570119977,
+ "index_seconds": 0.21747656899970025,
  "charts": {
   "parse": {
    "rpc": {
@@ -31,12 +32,12 @@
     "bytes": 1578542264
    },
    "core": {
-    "seconds": 6.8877647970221005,
+    "seconds": 5.508671329007484,
     "count": 3000,
     "bytes": 4738016652
    },
    "core_threads": {
-    "seconds": 0.5307517910259776,
+    "seconds": 0.42325008200714365,
     "count": 3000,
     "bytes": 4738016652
    }
@@ -58,24 +59,24 @@
     "bytes": 161642522
    },
    "core": {
-    "seconds": 0.390756,
+    "seconds": 0.382801,
     "count": 3000,
     "bytes": 4738016652
    },
    "core_threads": {
-    "seconds": 0.039487,
+    "seconds": 0.038818,
     "count": 3000,
     "bytes": 4738016652
    }
   },
   "write": {
    "core": {
-    "seconds": 1.2673651844123117,
+    "seconds": 0.9173063641184122,
     "count": 12084059,
     "bytes": 1063397192
    },
    "core_threads": {
-    "seconds": 0.22345582932429014,
+    "seconds": 0.18326800880154967,
     "count": 12084059,
     "bytes": 1063397192
    },

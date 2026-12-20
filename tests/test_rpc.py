@@ -1,6 +1,5 @@
-"""Tests for the async RPC client against the live node (BTC_RPC_* env vars).
-
-Never skips: without credentials or a reachable node, it fails.
+"""Tests for the async RPC client: configuration, credentials, threads and errors. No node
+needed: the live checks in the other test files already call the node through it.
 
 Typical usage example:
 
@@ -16,27 +15,6 @@ import httpx
 import pytest
 
 from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig, RPCError
-
-
-@pytest.mark.anyio
-async def test_getblockcount() -> None:
-    cfg = RPCConfig.from_env()
-    try:
-        cfg.auth()
-    except (OSError, ValueError) as e:
-        pytest.fail(f"no RPC credentials: {e}")
-
-    async with AsyncBitcoinRPC(cfg) as rpc:
-        try:
-            height = await rpc.call("getblockcount")
-        except httpx.ConnectError as e:
-            pytest.fail(f"node unreachable at {cfg.url}: {e}")
-
-    assert isinstance(height, int)
-    assert height > 0
-
-
-# --- configuration (no node needed) --------------------------------------------
 
 
 def test_max_concurrency_defaults_to_32(monkeypatch):

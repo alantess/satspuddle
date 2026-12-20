@@ -1,4 +1,4 @@
-"""Tests for the hash functions and Base58.
+"""Tests for hash160 and Base58; block ids, txids and P2WSH scripts cover the SHA-256 functions.
 
 Typical usage example:
 
@@ -8,17 +8,7 @@ Typical usage example:
 import pytest
 
 from btc.hash import base58
-from btc.hash.hashes import double_sha256, hash160, sha256
-
-
-def test_sha256():
-    assert sha256(b"").hex() == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-
-
-def test_double_sha256():
-    assert double_sha256(b"hello").hex() == (
-        "9595c9df90075148eb06860365df33584b75bff782a510c6cd4883a419833d50"
-    )
+from btc.hash.hashes import hash160
 
 
 def test_hash160_of_genesis_pubkey():
