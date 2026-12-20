@@ -1,0 +1,15 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//:flags.bzl", "CXX_OPTS")
+
+cc_library(
+    name = "pipeline",
+    srcs = ["pipeline.cpp"],
+    hdrs = ["pipeline.hpp"],
+    cxxopts = CXX_OPTS,
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//arrow",
+        "//block",
+        "//index",
+    ],
+)

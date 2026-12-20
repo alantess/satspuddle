@@ -1,0 +1,23 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_shared_library.bzl", "cc_shared_library")
+load("//:flags.bzl", "CXX_OPTS")
+
+cc_library(
+    name = "bindings",
+    srcs = ["bindings.cpp"],
+    cxxopts = CXX_OPTS,
+    deps = [
+        "//arrow",
+        "//block",
+        "//hash",
+        "//pipeline",
+        "@nanobind",
+    ],
+)
+
+# The Python module satspuddle_core; the file must be named after the module.
+cc_shared_library(
+    name = "satspuddle_core",
+    shared_lib_name = "satspuddle_core.so",
+    deps = [":bindings"],
+)

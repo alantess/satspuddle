@@ -61,6 +61,11 @@ class RPCError(Exception):
         self.code = code
         self.message = message
 
+    def __reduce__(self) -> tuple[type[RPCError], tuple[int, str]]:
+        # Pickle rebuilds exceptions from self.args (the formatted text), which doesn't fit
+        # __init__; without this, an RPCError in a backfill worker process is lost.
+        return type(self), (self.code, self.message)
+
 
 @dataclass(frozen=True, slots=True)
 class RPCConfig:

@@ -7,6 +7,7 @@ Typical usage example:
     uv run pytest tests/test_rpc.py
 """
 
+import pickle
 import threading
 import time
 
@@ -14,7 +15,7 @@ import anyio
 import httpx
 import pytest
 
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
+from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig, RPCError
 
 
 @pytest.mark.anyio
@@ -97,3 +98,10 @@ def test_threads_never_create_clients_at_once(tmp_path, monkeypatch):
     for thread in threads:
         thread.join()
     assert most[0] == 1
+
+
+def test_rpc_error_survives_pickling():
+    # Backfill workers are processes: their errors cross back to the parent by pickle.
+    error = pickle.loads(pickle.dumps(RPCError(-8, "Block height out of range")))
+    assert (error.code, error.message) == (-8, "Block height out of range")
+    assert str(error) == "RPC error -8: Block height out of range"

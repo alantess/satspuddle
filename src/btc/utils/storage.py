@@ -67,7 +67,9 @@ __all__ = [
 log = get_logger("storage")
 
 _GIB = 1024**3
-_COMPRESSION = "zstd"
+# Uncompressed: polars memory-maps the files, so reads are zero-copy. ~2.7x the size of zstd;
+# older zstd parts still read, and compact() rewrites them uncompressed.
+_COMPRESSION = "uncompressed"
 _SUFFIX = ".arrow"
 
 

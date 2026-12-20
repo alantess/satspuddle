@@ -77,14 +77,17 @@ def machine(pythons: dict[str, str], start: int, end: int) -> dict[str, str]:
         platform.processor(),
     )  # fmt: skip
 
+    cfg = RPCConfig.from_env()
+    where = "same machine" if cfg.host in ("127.0.0.1", "localhost", "::1") else "over the LAN"
+
     async def node_version() -> str:
-        async with AsyncBitcoinRPC(RPCConfig.from_env()) as rpc:
+        async with AsyncBitcoinRPC(cfg) as rpc:
             return (await rpc.call("getnetworkinfo"))["subversion"].strip("/").replace(":", " ")
 
     return {
         "cpu": f"{cpu} ({psutil.cpu_count(logical=False)} cores / {os.cpu_count()} threads)",
         "ram": f"{psutil.virtual_memory().total / 2**30:.0f} GiB RAM",
-        "node": f"Bitcoin Core {anyio.run(node_version).split()[-1]}, same machine",
+        "node": f"Bitcoin Core {anyio.run(node_version).split()[-1]}, {where}",
         "gil_python": python_version(pythons["gil"]),
         "nogil_python": python_version(pythons["nogil"]),
         "blocks": f"blocks {start:,}–{end:,}",

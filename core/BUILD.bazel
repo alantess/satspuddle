@@ -1,0 +1,1 @@
+# Each component has its own folder and BUILD.bazel. Shared compiler flags are in flags.bzl.
