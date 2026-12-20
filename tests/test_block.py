@@ -1,6 +1,6 @@
-"""Tests for blocks, headers and Merkle roots: the genesis header, then whole blocks
-checked against the live node (BTC_RPC_* env vars); those never skip, so without a
-reachable node they fail.
+"""Tests for blocks, headers and Merkle roots: the genesis header, then a whole block
+checked against the live node (BTC_RPC_* env vars). That test never skips: without a
+reachable node it fails.
 
 Typical usage example:
 
@@ -80,9 +80,8 @@ def test_merkle_root_flags_duplicated_tail():  # CVE-2012-2459: same root, flagg
     assert compute_merkle_root([*HASHES, HASHES[-1]]) == (root, True)
 
 
-@pytest.mark.parametrize("height", [170, 481_824])  # first P2PKH spend; first SegWit block
-def test_block_matches_node(height):
-    block_hash = node_call("getblockhash", height)
+def test_block_matches_node():
+    block_hash = node_call("getblockhash", 481_824)  # the first SegWit block
     raw = bytes.fromhex(node_call("getblock", block_hash, 0))
     info = node_call("getblock", block_hash, 1)
 

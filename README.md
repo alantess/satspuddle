@@ -1,137 +1,112 @@
 # SatsPuddle
 
-- A pipeline to your bitcoin node.
-  - Backfill and follow blocks, fees, and mempool state from your own node -> store it as arrow and query offline.
+A pipeline to your bitcoin node. Backfill and follow blocks, fees, and mempool state from your own node ➡️ store it as Arrow data ➡️ query offline.
 
-- **Python 3.14** (pinned in `.python-version`) and [uv](https://docs.astral.sh/uv/)
-- **A Bitcoin Core full node** (mainnet, not pruned) with these settings in `bitcoin.conf`:
-  - `server=1` to accept RPC calls
-  - `rest=1` for the REST interface: raw blocks and spent outputs, used by the backfill
-    (it needs no password, so keep the port off the internet)
-  - `txindex=1` so any transaction can be looked up, not only wallet or mempool ones
-  - `zmqpubrawblock`, `zmqpubrawtx`, `zmqpubhashblock`, `zmqpubsequence` for live
-    notifications (ports 28332–28335 by default)
-  - `rpcbind` / `rpcallowip` set to allow connections if the node runs on another machine
-- **RPC access** to that node, configured with environment variables:
+There are two ways to read the node. Pick by where it runs:
 
-  | Variable                                                                     | Default                              | Meaning                                                                                                            |
-  | ---------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-  | `BTC_RPC_HOST`                                                               | `127.0.0.1`                          | node host                                                                                                          |
-  | `BTC_RPC_PORT`                                                               | `8332`                               | node RPC port                                                                                                      |
-  | `BTC_RPC_USER`                                                               |                                      | RPC username; set together with `BTC_RPC_PASSWORD_FILE`                                                            |
-  | `BTC_RPC_PASSWORD_FILE`                                                      |                                      | file holding the RPC password                                                                                      |
-  | `BTC_RPC_COOKIE_FILE`                                                        | `~/.bitcoin/.cookie`                 | used when no user and password file are set                                                                        |
-  | `BTC_ZMQ_RAWBLOCK`, `BTC_ZMQ_RAWTX`, `BTC_ZMQ_HASHBLOCK`, `BTC_ZMQ_SEQUENCE` | `tcp://<BTC_RPC_HOST>:28332`–`28335` | ZMQ endpoints for live notifications (`btc.utils.zmq_client`); the node needs matching `zmqpub*` settings          |
-  | `BTC_RPC_MAX_CONCURRENCY`                                                    | `32`                                 | most calls one client sends at once; keep it under the node's limit, 80 by default (`rpcthreads` + `rpcworkqueue`) |
+| Your node runs on… | Use                            | It reads               | Speed                      |
+| ------------------ | ------------------------------ | ---------------------- | -------------------------- |
+| any machine        | **Python**                     | RPC, REST and ZMQ      | 66 blocks/s, 16 processes  |
+| this machine       | **[C++ core](core/README.md)** | the node's block files | 7,088 blocks/s, 16 threads |
+
+New blocks and the mempool always come through Python.
+
+## Prerequisites
+
+- **[uv](https://docs.astral.sh/uv/)**: installs Python 3.14 and the packages
+- **Bitcoin Core 32 or newer**: a synced mainnet node, not pruned
+- **For the C++ core only**: Linux, GCC 15, `make` and `perl`
+
+## Install and set up
+
+1. Install the project:
+
+   ```bash
+   uv sync
+   ```
+
+2. Add this to the node's `bitcoin.conf` and restart the node:
+
+   ```ini
+   server=1                                # RPC
+   rest=1                                  # REST: raw blocks, for the backfill
+   txindex=1                               # look up any transaction by its id
+   zmqpubrawblock=tcp://127.0.0.1:28332    # ZMQ: live notifications
+   zmqpubrawtx=tcp://127.0.0.1:28333
+   zmqpubhashblock=tcp://127.0.0.1:28334
+   zmqpubsequence=tcp://127.0.0.1:28335
+   ```
+
+3. Node on this machine? Nothing else to set, the defaults find it. Otherwise, see the next section.
+
+4. Want the C++ core? [Build it](core/README.md#install-and-set-up).
+
+### Node on another machine
+
+On the node's machine, use `0.0.0.0` instead of `127.0.0.1` in the `zmqpub` lines and add:
+
+```ini
+rpcbind=0.0.0.0
+rpcallowip=192.168.1.0/24    # who may connect: your network
+rpcauth=...                  # a login, made with Bitcoin Core's share/rpcauth/rpcauth.py
+```
+
+On this machine:
 
 ```bash
-uv sync                                  # install dependencies
-uv run pytest                            # run the tests (the node tests need the node)
-uv run python -m btc.tx.fetch <txid> -d  # fetch a transaction and print it decoded
-uv run ruff format .                     # format the code, as CI checks
+export BTC_RPC_HOST=192.168.1.20
+export BTC_RPC_USER=alice
+export BTC_RPC_PASSWORD_FILE=~/.bitcoin-password    # a file with only the password in it
 ```
 
-## Storing data
+Only do this on a network you trust: nothing is encrypted, and REST and ZMQ ask for no password.
 
-`examples/store_blocks.py` writes blocks, fees and the mempool's history to disk; readers
-then load them without the node.
+### All settings
+
+| Variable                                                                     | Default                              | Meaning                                                                 |
+| ---------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------- |
+| `BTC_RPC_HOST`, `BTC_RPC_PORT`                                               | `127.0.0.1`, `8332`                  | where the node is; REST uses the same port                              |
+| `BTC_RPC_USER`, `BTC_RPC_PASSWORD_FILE`                                      |                                      | the login; set both or neither                                          |
+| `BTC_RPC_COOKIE_FILE`                                                        | `~/.bitcoin/.cookie`                 | the login when those two aren't set                                     |
+| `BTC_RPC_MAX_CONCURRENCY`                                                    | `32`                                 | most calls sent at once; keep it under the node's limit (80 by default) |
+| `BTC_ZMQ_RAWBLOCK`, `BTC_ZMQ_RAWTX`, `BTC_ZMQ_HASHBLOCK`, `BTC_ZMQ_SEQUENCE` | `tcp://<BTC_RPC_HOST>:28332`–`28335` | where the ZMQ notifications come from                                   |
+
+## Run the tests
 
 ```bash
-uv run python examples/store_blocks.py backfill 840000 849999 data/ --procs 8  # past blocks, ~40/s; skips stored heights
-uv run python examples/store_blocks.py follow data/                           # new blocks + mempool, Ctrl+C to stop
-uv run python examples/store_blocks.py compact data/                          # merge each table's files (while idle)
-uv run python examples/store_blocks.py show data/                             # what's stored, with read times
+uv run pytest           # the live tests fail without the node
+uv run ruff format .    # format the code, as CI checks
 ```
 
-For how `--procs`, `--threads` and `--jobs` affect backfill speed, with and without the
-GIL, see [Backfill performance](#backfill-performance) and the
-[chart](docs/backfill.png).
+The C++ core's tests are skipped until you build it.
 
-Each table is a folder of zstd-compressed Arrow IPC files under the root. The mempool
-tables fill only while `follow` runs: the node keeps no mempool history.
+## Use it
 
-| Table           | One row per                       | Columns                                                                                                             |
-| --------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `blocks`        | block                             | height, hash, prev_hash, time, bits, difficulty, tx_count, size, weight, …                                          |
-| `block_fees`    | block                             | height, subsidy, total_fee, total_weight, min / max / avg fee rate, fee-rate percentiles (10, 25, 50, 75, 90)       |
-| `tx_fees`       | non-coinbase transaction          | height, txid, fee (sats), weight                                                                                    |
-| `mempool_stats` | block, the mempool just before it | height, time, count, total_vsize, total_fee, fee-rate percentiles (float sat/vB), vsize above 0.5…100 sat/vB        |
-| `mempool_txs`   | transaction leaving the mempool   | height (the block it left in, or the next), txid, fee, vsize, weight, entry_time, entry_height, exit_time, mined, … |
+| I want to…                                                                        | Go to                                              |
+| --------------------------------------------------------------------------------- | -------------------------------------------------- |
+| store blocks, fees, the mempool and fee estimates on disk, and query them offline | [examples/](examples/README.md): `store_blocks.py` |
+| see live transactions and blocks, or look one up                                  | [examples/](examples/README.md): `examples.py`     |
+| load thousands of blocks into memory, fast                                        | [core/](core/README.md): the C++ core              |
+| watch the mempool in the terminal, or check the C++ core                          | [scripts/](scripts/README.md)                      |
+| read and build Bitcoin scripts                                                    | [src/btc/script/](src/btc/script/README.md)        |
 
-```python
-from btc.utils.storage import Table, load_blocks, load_range
+For your own code, most modules in `src/btc/` start with a short usage example.
 
-blocks = load_blocks("data/", 840_000, 840_999).collect()  # header + fees (+ mempool_*) per block
-fees = load_range("data/", Table.TX_FEES, 840_000, 840_009).collect()
-```
+## Performance
 
-### Backfill performance
+![Parsing speed in blocks per second: RPC 7.6, REST 9.2, ZMQ 11.5, REST with 16 processes 66.5, C++ core 545 with 1 thread and 7,088 with 16](docs/parse_speed.png)
 
-![Backfill throughput: --procs on Python 3.14 (with GIL) reaches 48 blocks/s, --threads on Python 3.14t (no GIL) 40, --threads on Python 3.14 (with GIL) falls to 6](docs/backfill.png)
+![Read and write speed in MB/s. Reading blocks: RPC 40, REST 99, ZMQ 2,414, C++ core 12,377 with 1 thread and 122,057 with 16. Writing fee rows: Python 269, C++ core 1,159 and 5,802, saving to the drive 1,431](docs/read_write_speed.png)
 
-The chart compares two Python builds: regular **Python 3.14** (with the GIL) and
-free-threaded **Python 3.14t** (no GIL). Each point is the median of 3 backfills of blocks
-840,000–840,999 into an empty folder, on an AMD Ryzen Threadripper 7960X (24 cores / 48
-threads, 123 GiB RAM) with Bitcoin Core 31.1 on the same machine. What to expect on yours:
+- **C++ core**: 71x faster than RPC with 1 thread, 927x with 16 ([more](core/README.md#performance)).
+- **Python backfill**, from fetching to saving: 8 blocks/s with 1 process, 48 with 16 ([chart](docs/backfill.png)).
+- RPC, REST and the backfill were measured with the node on another machine (LAN).
 
-- **One worker does ~8 blocks/s**, whatever the Python. The work is mostly parsing and fee
-  math, so it is CPU-bound in Python.
-- **`--procs N` scales on any Python**, up to ~40–48 blocks/s at 8–16 processes. Past that
-  the node's REST server is the limit, and runs vary by ±20%.
-- **`--threads N` scales only on free-threaded Python** (`python3.14t`): 40 blocks/s at 16
-  threads, in one process. With the GIL, threads take turns and get slower as you add them.
-- **`--jobs` (blocks in flight per worker) matters little past 2.** The default of 8 is fine.
-- **Which Python?** Regular 3.14 with `--procs` is the fastest (48 vs 40 blocks/s) and runs
-  every library. 3.14t only pays off when threads must share memory in one process.
-
-A rough guide: start with `--procs` at about a third of your cores, and stop raising it
-once blocks/s stops climbing. To reproduce the chart on your machine (it needs a
-with-GIL and a free-threaded Python, each with this project installed):
+Measure it yourself:
 
 ```bash
-UV_PROJECT_ENVIRONMENT=.venv-gil uv sync --python 3.14
-UV_PROJECT_ENVIRONMENT=.venv-ft uv sync --python 3.14t
-uv run python benchmarks/backfill_chart.py --gil .venv-gil/bin/python --nogil .venv-ft/bin/python
-```
-
-## Directory structure
-
-```
-src/btc/
-├── hash/
-│   ├── hashes.py         sha256, double_sha256, hash160
-│   ├── base58.py         Base58 and Base58Check
-│   └── merkle.py         Merkle root, with Core's duplicate-pair (mutation) check
-├── script/               Bitcoin Script (see script/README.md)
-│   ├── script.py         Script, ScriptWitness, ScriptNum, templates, opcode reading and asm
-│   ├── errors.py         ScriptError: a script that fails to parse
-│   └── constants.py      opcodes, script limits, key sizes
-├── tx/                   transactions
-│   ├── transaction.py    data model: Transaction, TxIn, CoinbaseInput, TxOut, Outpoint
-│   ├── parser.py         raw bytes to Transaction, legacy and SegWit formats
-│   ├── fetch.py          fetch transactions from the node (cached)
-│   └── constants.py      SegWit marker and flag, coinbase limits, weight
-├── block/
-│   ├── block.py          Block and BlockHeader: parse, serialize, weight, Merkle check, difficulty
-│   ├── fees.py           per-tx fees and per-block fee stats, matching getblockstats
-│   └── constants.py      header size, weight limit, proof-of-work constants
-├── mempool/
-│   ├── mempool.py        MempoolEntry, MempoolExit, mempool stats (fee-rate percentiles, vsize above)
-│   └── tracker.py        MempoolTracker: seed over RPC, follow ZMQ sequence events, one update per block
-└── utils/
-    ├── rpc.py            async JSON-RPC and REST client for Bitcoin Core
-    ├── zmq_client.py     async subscriber for the node's ZMQ notifications
-    ├── storage.py        DataBuffer writing tables as Arrow files; load_range, load_blocks, compact
-    ├── constants.py      integer bounds (INT32_MIN, UINT32_MAX, …), HASH_SIZE, COIN
-    ├── helpers.py        shared checks and reads: check_range, check_size, read_exact
-    ├── encoding.py       little-endian integers and varints (CompactSize)
-    ├── cache.py          LRU cache for async functions
-    └── log.py            Rich-based logging, log_error helper
-examples/                 examples.py (ZMQ + RPC lookups), store_blocks.py (backfill / follow / compact / show)
-tests/                    pytest suite, one file per module, plus live checks against the node
-benchmarks/               pytest-benchmark timings; backfill_chart.py (the chart above)
-docs/                     backfill.png and the results behind it (backfill.json)
-.github/workflows/ci.yml  CI on a self-hosted runner: a formatting check and the tests
+uv run python benchmarks/block_speed_chart.py    # redraws the two charts above, ~4 minutes
+uv run pytest benchmarks/                        # quick timings of single steps
 ```
 
 <sub>_Released under the [MIT License](LICENSE)._</sub>

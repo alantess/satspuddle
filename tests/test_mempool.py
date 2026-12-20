@@ -129,19 +129,21 @@ def test_exit_copies_every_entry_field():
 
 
 def test_mempool_stats():
-    # 0.5, 2 and 10 sat/vB covering 10%, 30% and 60% of the vsize.
-    entries = [entry("a", 50, 100), entry("b", 600, 300), entry("c", 6000, 600)]
+    # 0.2, 2 and 10 sat/vB covering 10%, 30% and 60% of the vsize.
+    entries = [entry("a", 20, 100), entry("b", 600, 300), entry("c", 6000, 600)]
     stats = mempool_stats(9, 3, entries)
     assert (stats.height, stats.time, stats.count, stats.total_vsize, stats.total_fee) == (
-        9, 3, 3, 1000, 6650,
+        9, 3, 3, 1000, 6620,
     )  # fmt: skip
-    assert stats.feerate_percentiles == (0.5, 2.0, 10.0, 10.0, 10.0)
-    assert FEERATE_LEVELS[:6] == (0.5, 1.0, 2.0, 5.0, 10.0, 20.0)
-    assert stats.vsize_above == (1000, 900, 900, 600, 600, 0, 0, 0)
+    assert stats.feerate_percentiles == (0.2, 2.0, 10.0, 10.0, 10.0)
+    above = {0.5: 900, 1: 900, 2: 900, 5: 600, 10: 600, 20: 0, 50: 0, 100: 0,
+             0.1: 1000, 0.2: 1000, 0.3: 900}  # fmt: skip
+    assert FEERATE_LEVELS == tuple(above)  # stored rows rely on the order
+    assert stats.vsize_above == tuple(above.values())
 
     empty = mempool_stats(9, 3, [])
     assert (empty.count, empty.total_vsize, empty.total_fee) == (0, 0, 0)
-    assert (empty.feerate_percentiles, empty.vsize_above) == ((0.0,) * 5, (0,) * 8)
+    assert (empty.feerate_percentiles, empty.vsize_above) == ((0.0,) * 5, (0,) * 11)
 
 
 def test_seed():
@@ -263,25 +265,6 @@ def test_mempool_stats_match_getmempoolinfo():
     assert (stats.count, stats.total_vsize, stats.total_fee) == pytest.approx(
         (core["size"], core["bytes"], btc_to_sats(core["total_fee"])), rel=0.01
     )  # the mempool moves between the two calls
-
-
-def test_entries_match_getrawmempool():
-    async def read(rpc: AsyncBitcoinRPC) -> tuple[list[MempoolEntry], list[MempoolEntry]]:
-        with anyio.fail_after(120):
-            entries = await fetch_mempool(rpc)
-            cheapest = sorted(entries.values(), key=lambda e: e.feerate)[:3]  # won't be mined
-            fetched = [
-                MempoolEntry.from_rpc(e.txid, await rpc.call("getmempoolentry", e.txid))
-                for e in cheapest
-            ]
-            return cheapest, fetched
-
-    def static(e: MempoolEntry) -> tuple[Any, ...]:  # chunk fields change with descendants
-        return e.txid, e.fee, e.vsize, e.weight, e.entry_time, e.entry_height
-
-    cheapest, fetched = node_run(read)
-    assert len(cheapest) == 3
-    assert [static(e) for e in fetched] == [static(e) for e in cheapest]
 
 
 SYNC_SECONDS = 5

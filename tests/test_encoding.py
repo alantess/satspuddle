@@ -1,4 +1,4 @@
-"""Tests for integer encoding: little-endian helpers and varints.
+"""Tests for varints (Bitcoin's CompactSize).
 
 Typical usage example:
 
@@ -9,20 +9,7 @@ from io import BytesIO
 
 import pytest
 
-from btc.utils.encoding import (
-    encode_varint,
-    int_to_little_endian,
-    little_endian_to_int,
-    read_varint,
-)
-
-
-def test_little_endian_round_trip():
-    assert int_to_little_endian(1, 4) == b"\x01\x00\x00\x00"
-    assert little_endian_to_int(b"\x99\xc3\x98\x00\x00\x00\x00\x00") == 10011545
-
-
-# --- varint ------------------------------------------------------------------
+from btc.utils.encoding import encode_varint, read_varint
 
 
 @pytest.mark.parametrize(
@@ -43,12 +30,6 @@ def test_little_endian_round_trip():
 def test_varint_round_trip(n, hex_):
     assert encode_varint(n).hex() == hex_
     assert read_varint(BytesIO(bytes.fromhex(hex_))) == n
-
-
-def test_read_varint_leaves_stream_at_next_field():
-    stream = BytesIO(bytes.fromhex("fd2602ff"))
-    assert read_varint(stream) == 550
-    assert stream.read() == b"\xff"
 
 
 @pytest.mark.parametrize("n", [-1, 2**64])

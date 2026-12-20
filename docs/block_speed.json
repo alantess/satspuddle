@@ -1,0 +1,95 @@
+{
+ "machine": "AMD Ryzen Threadripper 7960X 24-Cores (24 cores)",
+ "node": "on another machine, over the LAN",
+ "date": "2026-12-19, C++ core 2026-12-20",
+ "blocks": [
+  840000,
+  842999
+ ],
+ "sample": 100,
+ "repeat": 3,
+ "index_seconds": 0.21747656899970025,
+ "charts": {
+  "parse": {
+   "rpc": {
+    "seconds": 13.083099211042281,
+    "count": 100,
+    "bytes": 161642522
+   },
+   "zmq": {
+    "seconds": 8.719240466016345,
+    "count": 100,
+    "bytes": 161642522
+   },
+   "rest": {
+    "seconds": 10.880869156040717,
+    "count": 100,
+    "bytes": 161642522
+   },
+   "rest_procs": {
+    "seconds": 15.034528621006757,
+    "count": 1000,
+    "bytes": 1578542264
+   },
+   "core": {
+    "seconds": 5.508671329007484,
+    "count": 3000,
+    "bytes": 4738016652
+   },
+   "core_threads": {
+    "seconds": 0.42325008200714365,
+    "count": 3000,
+    "bytes": 4738016652
+   }
+  },
+  "read": {
+   "rpc": {
+    "seconds": 4.003695646009874,
+    "count": 100,
+    "bytes": 161642522
+   },
+   "zmq": {
+    "seconds": 0.06695316400146112,
+    "count": 100,
+    "bytes": 161642522
+   },
+   "rest": {
+    "seconds": 1.639567670004908,
+    "count": 100,
+    "bytes": 161642522
+   },
+   "core": {
+    "seconds": 0.382801,
+    "count": 3000,
+    "bytes": 4738016652
+   },
+   "core_threads": {
+    "seconds": 0.038818,
+    "count": 3000,
+    "bytes": 4738016652
+   }
+  },
+  "write": {
+   "core": {
+    "seconds": 0.9173063641184122,
+    "count": 12084059,
+    "bytes": 1063397192
+   },
+   "core_threads": {
+    "seconds": 0.18326800880154967,
+    "count": 12084059,
+    "bytes": 1063397192
+   },
+   "python": {
+    "seconds": 0.1335345869883895,
+    "count": 407515,
+    "bytes": 35861320
+   },
+   "drive": {
+    "seconds": 0.029617596010211855,
+    "count": 407515,
+    "bytes": 42392997
+   }
+  }
+ }
+}

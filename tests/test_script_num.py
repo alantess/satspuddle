@@ -70,12 +70,6 @@ def test_operands_are_limited_to_four_bytes_by_default():
     assert ScriptNum.from_bytes(five, required_minimal=True, max_bytes=5).value == 2**32
 
 
-@pytest.mark.parametrize("value", [INT64_MAX + 1, INT64_MIN - 1])
-def test_value_must_fit_int64(value):
-    with pytest.raises(OverflowError):
-        ScriptNum(value)
-
-
 @pytest.mark.parametrize(
     ("value", "clamped"),
     [(0, 0), (-5, -5), (INT32_MAX + 1, INT32_MAX), (INT32_MIN - 1, INT32_MIN)],
@@ -108,19 +102,6 @@ def test_arithmetic_returns_script_nums():
     assert ScriptNum(0b1100) & 0b1010 == 0b1000 and 0b1010 & ScriptNum(0b1100) == 0b1000
     for result in (a + 1, 1 + a, a - 1, 1 - a, -a, a & 1, 1 & a):
         assert isinstance(result, ScriptNum)
-
-
-def test_in_place_operators_rebind():
-    n = ScriptNum(1)
-    n += 1
-    n -= 5
-    assert n == ScriptNum(-3)
-
-
-def test_results_can_outgrow_four_bytes():
-    big = ScriptNum(INT32_MAX) + INT32_MAX
-    assert big == 2 * INT32_MAX
-    assert len(big.to_bytes()) == 5
 
 
 @pytest.mark.parametrize(

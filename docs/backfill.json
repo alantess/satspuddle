@@ -2,7 +2,7 @@
  "machine": {
   "cpu": "AMD Ryzen Threadripper 7960X 24-Cores (24 cores / 48 threads)",
   "ram": "123 GiB RAM",
-  "node": "Bitcoin Core 31.1.0, same machine",
+  "node": "Bitcoin Core 31.1.0, over the LAN",
   "blocks": "blocks 840,000\u2013840,999",
   "date": "2026-12-17",
   "gil_python": "3.14.10",

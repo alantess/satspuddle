@@ -8,11 +8,14 @@ Memory use is capped: ``put`` blocks while the buffer is full. A row is a datacl
 
 Tables (``Table``), each keyed by ``KEYS``; a later row with the same key replaces an
 earlier one when read (a re-stored block, a reorg):
-    blocks         one row per block: header fields, tx_count, sizes, weight
-    block_fees     one row per block: getblockstats-style fee summary
-    tx_fees        one row per non-coinbase transaction: height, txid, fee, weight
-    mempool_stats  one row per block: the mempool just before it
-    mempool_txs    one row per mempool exit (mined or removed); a tx can exit twice
+    blocks          one row per block: header fields, tx_count, sizes, weight
+    block_fees      one row per block: getblockstats-style fee summary
+    tx_fees         one row per non-coinbase transaction: height, txid, fee, weight
+    mempool_stats   one row per block: the mempool just before it
+    mempool_health  one row per block: how much of it the mempool held before it was mined
+    mempool_txs     one row per mempool exit (mined or removed); a tx can exit twice
+    mempool         one row per waiting transaction, for each snapshot (time)
+    fee_estimates   one row per estimator and target, for each time the node was asked
 
 Reading: ``load_table`` scans every part; ``load_range`` filters a height range and keeps
 the newest row per key; ``load_blocks`` joins the per-block tables; ``stored_heights`` lets
@@ -67,7 +70,9 @@ __all__ = [
 log = get_logger("storage")
 
 _GIB = 1024**3
-_COMPRESSION = "zstd"
+# Uncompressed: polars memory-maps the files, so reads are zero-copy. ~2.7x the size of zstd;
+# older zstd parts still read, and compact() rewrites them uncompressed.
+_COMPRESSION = "uncompressed"
 _SUFFIX = ".arrow"
 
 
@@ -78,14 +83,20 @@ class Table(StrEnum):
     BLOCK_FEES = "block_fees"
     TX_FEES = "tx_fees"
     MEMPOOL_STATS = "mempool_stats"
+    MEMPOOL_HEALTH = "mempool_health"
     MEMPOOL_TXS = "mempool_txs"
+    MEMPOOL = "mempool"
+    FEE_ESTIMATES = "fee_estimates"
 
 
 KEYS: dict[str, tuple[str, ...] | None] = {
     Table.BLOCKS: ("height",),
     Table.BLOCK_FEES: ("height",),
     Table.MEMPOOL_STATS: ("height",),
+    Table.MEMPOOL_HEALTH: ("height",),
     Table.TX_FEES: ("height", "txid"),
+    Table.MEMPOOL: ("time", "txid"),
+    Table.FEE_ESTIMATES: ("time", "estimator", "target"),
     Table.MEMPOOL_TXS: None,  # the whole row: a tx can leave twice (a reorg re-adds it)
 }
 """The columns that identify a row; rows with the same key keep the newest."""
@@ -203,6 +214,10 @@ def load_blocks(root: str | Path, start: int | None = None, end: int | None = No
         stats = load_range(root, Table.MEMPOOL_STATS, start, end)
         stats = stats.rename(lambda c: c if c == "height" else f"mempool_{c}")
         frame = frame.join(stats, on="height", how="left")
+    if _parts(root, Table.MEMPOOL_HEALTH):
+        health = load_range(root, Table.MEMPOOL_HEALTH, start, end)
+        health = health.drop("block_weight")  # the same as block_fees' total_weight
+        frame = frame.join(health, on="height", how="left")
     return frame.sort("height")
 
 

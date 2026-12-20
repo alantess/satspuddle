@@ -3,23 +3,29 @@
 Past blocks come over the node's REST interface (raw block + spent outputs, binary: far
 cheaper than getblock's JSON; the node needs ``-rest``). ``follow`` tracks the mempool over
 ZMQ ``sequence`` events (``MempoolTracker``) and, at each new block, stores the block, the
-mempool stats just before it and every transaction that left the mempool. The node only
-keeps the current mempool, so mempool history exists only while ``follow`` runs.
+mempool stats just before it, the mempool's health and every transaction that left the
+mempool. Every minute it also stores the node's own fee estimates, which need Bitcoin Core 32.
+The node only keeps the current mempool, so mempool history exists only while ``follow`` runs.
 
     backfill START END ROOT   blocks START..END (inclusive): header, tx fees, fee stats;
                               heights already stored are skipped
         --jobs N              blocks in flight per process (default 8)
         --procs P             processes, each taking every P-th height (default 1)
         --threads T           threads instead (parallel only on free-threaded Python)
-    follow ROOT               each new block, mempool stats and mempool exits
+    follow ROOT               each new block, mempool stats, health and exits; fee estimates
         --count N             stop after N blocks
+        --every S             fee estimates every S seconds (default 60) and at each block
+    snapshot ROOT             every transaction waiting in the mempool, fee estimates, health
+        --every S             again every S seconds, until Ctrl+C
     compact ROOT              merge each table's files into one (while nothing writes)
     show ROOT                 what's stored: row counts and the newest blocks
 
 mempool_txs rows carry the height of the block whose interval the exit fell in: the
 mining block, or the next block after a removal. mempool_stats.height is the block the
-snapshot preceded. Timings come from time.perf_counter (stage times are summed over every
-task, so with --jobs they overlap).
+snapshot preceded, and fee_estimates.height the next block. When the node can't give an
+estimate (mempool_policy needs a healthy mempool), that is logged as an error and gets no row;
+everything else is still stored. Timings come from time.perf_counter (stage times are summed
+over every task, so with --jobs they overlap).
 
 Typical usage example:
 
@@ -46,7 +52,16 @@ import psutil
 
 from btc.block.block import Block
 from btc.block.fees import block_fee_stats, spent_values, tx_fees
+from btc.mempool.estimates import (
+    ESTIMATES,
+    EstimateUnavailable,
+    fee_estimate,
+    mempool_health,
+    mempool_share,
+)
+from btc.mempool.mempool import fetch_mempool
 from btc.mempool.tracker import MempoolTracker
+from btc.utils.log import get_logger
 from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
 from btc.utils.storage import (
     DataBuffer,
@@ -58,6 +73,8 @@ from btc.utils.storage import (
 )
 from btc.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
 
+log = get_logger("store_blocks")
+
 type Times = defaultdict[str, float]  # seconds per stage
 
 PROGRESS_EVERY = 1000  # heights between progress lines, without --verbose
@@ -68,6 +85,7 @@ SHOW_COLUMNS = (  # from load_blocks; the mempool ones only once follow has run
     "avg_feerate",
     "mempool_count",
     "mempool_feerate_percentiles",
+    "health_%",
 )
 
 
@@ -134,11 +152,40 @@ async def backfill(buffer: DataBuffer, heights: Sequence[int], jobs: int, verbos
     return totals
 
 
-async def follow(buffer: DataBuffer, count: int | None) -> None:
-    async with (
-        AsyncBitcoinRPC(RPCConfig.from_env()) as rpc,
-        ZMQSubscriber(ZMQConfig.from_env(), [Topic.SEQUENCE]) as sub,
-    ):
+async def store_estimates(
+    rpc: AsyncBitcoinRPC, buffer: DataBuffer, height: int, taken: int
+) -> None:
+    """Queue what each estimator says about the next block, height; log those that can't."""
+    estimates, errors = [], set()
+    for estimator, target in ESTIMATES:
+        try:
+            estimates.append(await fee_estimate(rpc, estimator, target))
+        except EstimateUnavailable as e:
+            errors.add(str(e))
+    for error in errors:
+        log.error("no fee estimate: %s", error)
+    buffer.put(Table.FEE_ESTIMATES, estimates, height=height, time=taken)
+
+
+async def sample_estimates(rpc: AsyncBitcoinRPC, buffer: DataBuffer, every: float) -> None:
+    """Store the fee estimates again and again: they change between blocks too."""
+    while True:
+        height = await rpc.call("getblockcount") + 1
+        await store_estimates(rpc, buffer, height, int(time.time()))
+        await anyio.sleep(every)
+
+
+async def follow(buffer: DataBuffer, count: int | None, every: float) -> None:
+    async with AsyncBitcoinRPC(RPCConfig.from_env()) as rpc:
+        buffer.put(Table.MEMPOOL_HEALTH, await mempool_health(rpc))  # raises before Core 32
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(sample_estimates, rpc, buffer, every)
+            await follow_blocks(rpc, buffer, count)
+            tg.cancel_scope.cancel()
+
+
+async def follow_blocks(rpc: AsyncBitcoinRPC, buffer: DataBuffer, count: int | None) -> None:
+    async with ZMQSubscriber(ZMQConfig.from_env(), [Topic.SEQUENCE]) as sub:
         tracker = MempoolTracker(rpc)
         print("tracking the mempool; a block every ~10 minutes (Ctrl+C stops and saves)")
         seen = 0
@@ -147,6 +194,9 @@ async def follow(buffer: DataBuffer, count: int | None) -> None:
                 times: Times = defaultdict(float)
                 block_hash = update.block.id()
                 await store_block(rpc, buffer, update.height, block_hash, times, update.block)
+                await store_estimates(rpc, buffer, update.height + 1, int(time.time()))
+                health = await mempool_health(rpc)
+                buffer.put(Table.MEMPOOL_HEALTH, health)
                 buffer.put(Table.MEMPOOL_TXS, update.exits, height=update.height)
                 mempool = "mempool not in sync yet"
                 if (stats := update.stats) is not None:
@@ -157,13 +207,33 @@ async def follow(buffer: DataBuffer, count: int | None) -> None:
                 removed = len(update.exits) - mined
                 print(
                     f"block {update.height}: {mempool}; {mined:,} mined, {removed:,} removed;"
-                    f" {fmt(times)}"
+                    f" mempool health {mempool_share(health):.0%}; {fmt(times)}"
                 )
                 seen += 1
                 if count is not None and seen >= count:
                     return
         finally:  # exits since the last block belong to the next one
             buffer.put(Table.MEMPOOL_TXS, tracker.take_exits(), height=tracker.height + 1)
+
+
+async def snapshot(root: Path, every: float | None) -> None:
+    """Save every waiting transaction and the fee estimates, once or every few seconds."""
+    buffer = DataBuffer()
+    async with AsyncBitcoinRPC(RPCConfig.from_env()) as rpc:
+        while True:
+            start = time.perf_counter()
+            height = await rpc.call("getblockcount") + 1  # the next block, as in mempool_stats
+            taken = int(time.time())
+            buffer.put(Table.MEMPOOL_HEALTH, await mempool_health(rpc))  # raises before Core 32
+            await store_estimates(rpc, buffer, height, taken)
+            entries = await fetch_mempool(rpc)
+            buffer.put(Table.MEMPOOL, list(entries.values()), height=height, time=taken)
+            buffer.flush(root)
+            elapsed = time.perf_counter() - start
+            print(f"saved {len(entries):,} waiting transactions in {elapsed:.1f}s")
+            if every is None:
+                return
+            await anyio.sleep(max(every - elapsed, 0))
 
 
 def compact_all(root: Path) -> None:
@@ -189,13 +259,26 @@ def show(root: Path) -> None:
             f"{table}: {rows:,} rows from {len(files)} files ({mib:.1f} MiB)"
             f" counted in {elapsed * 1000:.0f} ms"
         )
+        if table is Table.FEE_ESTIMATES:
+            show_estimates(root)
     if not (heights := stored_heights(root)):
         return
     print(f"\n{len(heights):,} blocks stored, heights {min(heights):,} to {max(heights):,}")
     start = time.perf_counter()
     newest = load_blocks(root).tail(5).collect()
     print(f"newest blocks, read in {(time.perf_counter() - start) * 1000:.0f} ms:")
+    if "mempool_txs_weight" in newest.columns:
+        health = 100 * pl.col("mempool_txs_weight") / pl.col("total_weight")
+        newest = newest.with_columns(health.round(1).alias("health_%"))
     print(newest.select(c for c in SHOW_COLUMNS if c in newest.columns))
+
+
+def show_estimates(root: Path) -> None:
+    """The newest answers of both estimators."""
+    estimates = load_table(root, Table.FEE_ESTIMATES)
+    newest = estimates.filter(pl.col("time") == pl.col("time").max()).collect()
+    print(f"newest fee estimates, in sat/vB, for block {newest['height'][0]:,}:")
+    print(newest.drop("height", "time"))
 
 
 def run_with_writer[T](
@@ -263,7 +346,7 @@ def run_backfill(
 
 
 def main() -> None:
-    pl.Config.set_tbl_cols(8)
+    pl.Config.set_tbl_cols(8).set_tbl_rows(10)
     parser = argparse.ArgumentParser(description="Store block, fee and mempool data on disk.")
     modes = parser.add_subparsers(dest="mode", required=True)
     p = modes.add_parser("backfill", help="store past blocks over REST")
@@ -278,6 +361,10 @@ def main() -> None:
     p = modes.add_parser("follow", help="store new blocks, mempool stats and exits over ZMQ")
     p.add_argument("root", type=Path)
     p.add_argument("--count", type=int, help="stop after this many blocks")
+    p.add_argument("--every", type=float, default=60.0, help="seconds between fee estimates")
+    p = modes.add_parser("snapshot", help="store the whole mempool and the fee estimates")
+    p.add_argument("root", type=Path)
+    p.add_argument("--every", type=float, help="seconds between snapshots; default: just one")
     p = modes.add_parser("compact", help="merge each table's files into one")
     p.add_argument("root", type=Path)
     p = modes.add_parser("show", help="read back what's stored")
@@ -289,7 +376,12 @@ def main() -> None:
             heights = range(args.start, args.end + 1)
             run_backfill(args.root, heights, args.jobs, args.procs, args.threads, args.verbose)
         case "follow":
-            run_with_writer(args.root, follow, args.count)
+            run_with_writer(args.root, follow, args.count, args.every)
+        case "snapshot":
+            try:
+                anyio.run(snapshot, args.root, args.every)
+            except KeyboardInterrupt:
+                print("stopping")
         case "compact":
             compact_all(args.root)
         case "show":

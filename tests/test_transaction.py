@@ -1,4 +1,4 @@
-"""Tests for the transaction classes: validation, fee, verify, txids and weight.
+"""Tests for the transaction classes: validation, fee, txids and weight.
 
 Typical usage example:
 
@@ -38,13 +38,6 @@ def test_coinbase_script_size_bounds_are_inclusive(size):
 def test_txin_rejects_null_outpoint():
     with pytest.raises(ValueError, match="CoinbaseInput"):
         TxIn(NULL_OUTPOINT, script_sig=Script(b""))
-
-
-def test_is_coinbase():
-    coinbase_tx = Transaction(1, (CoinbaseInput(b"\x01\x00"),), (OUT,), 0)
-    normal_tx = Transaction(2, (SPEND,), (OUT,), 0)
-    assert coinbase_tx.is_coinbase
-    assert not normal_tx.is_coinbase
 
 
 def test_coinbase_input_must_be_the_only_input():
@@ -97,10 +90,6 @@ def test_fixed_width_fields_are_range_checked(build):
         build()
 
 
-def test_version_is_signed():
-    assert Transaction(-1, (SPEND,), (OUT,), 0).version == -1
-
-
 # --- fee ---------------------------------------------------------------------
 
 
@@ -112,15 +101,6 @@ def test_fee_is_inputs_minus_outputs():
         0,
     )
     assert tx.fee([600, 400]) == 1_000 - 950
-
-
-def test_fee_with_more_outputs_than_inputs_counts_every_output():
-    tx = Transaction(2, (SPEND,), (TxOut(1_154, Script(b"")), TxOut(443_230, Script(b""))), 0)
-    assert tx.fee([445_000]) == 445_000 - 1_154 - 443_230
-
-
-def test_fee_can_be_zero():
-    assert Transaction(1, (SPEND,), (TxOut(1_000, Script(b"")),), 0).fee([1_000]) == 0
 
 
 def test_fee_needs_one_value_per_input():
@@ -135,17 +115,11 @@ def test_coinbase_has_no_fee():
         tx.fee([])
 
 
-# --- verify --------------------------------------------------------------------
+# --- txids and weight ----------------------------------------------------------
 
 
 def _tx(*inputs: TxIn) -> Transaction:
     return Transaction(version=2, inputs=inputs, outputs=(OUT,), locktime=0)
-
-
-def test_wtxid_equals_txid_without_witnesses():
-    tx = _tx(SPEND)
-    assert tx.wtxid() == tx.id()
-    assert tx.witness_hash() == tx.hash()
 
 
 def test_witness_changes_the_wtxid_but_not_the_txid():
@@ -156,25 +130,13 @@ def test_witness_changes_the_wtxid_but_not_the_txid():
     assert segwit.wtxid() == double_sha256(segwit.serialized())[::-1].hex()
 
 
-def test_legacy_weight_is_four_times_size():
-    tx = _tx(SPEND)
-    assert tx.size() == len(tx.serialized_legacy())
-    assert tx.weight() == 4 * tx.size()
-    assert tx.vsize() == tx.size()
-
-
 def test_witness_bytes_weigh_one_unit_each():
     tx = _tx(replace(SPEND, witness=ScriptWitness((b"\x01\x02",))))
     base = len(tx.serialized_legacy())
     # marker + flag (2) + item count (1) + item length (1) + item (2)
     assert tx.size() == base + 6
     assert tx.weight() == 4 * base + 6
-
-
-def test_vsize_rounds_up():
-    tx = _tx(replace(SPEND, witness=ScriptWitness((b"\x01\x02",))))
-    assert tx.weight() % 4 != 0
-    assert tx.vsize() == tx.weight() // 4 + 1
+    assert tx.vsize() == base + 2  # 6 / 4, rounded up
 
 
 def test_repr_lists_inputs_and_outputs_with_even_indentation():

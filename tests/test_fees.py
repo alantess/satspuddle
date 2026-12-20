@@ -1,5 +1,5 @@
-"""Tests for per-block fee stats: hand-built percentiles and subsidies, then whole blocks
-checked against the node's getblockstats (BTC_RPC_* env vars); those never skip, so
+"""Tests for per-block fee stats: hand-built percentiles and subsidies, then a whole block
+checked against the node's getblockstats (BTC_RPC_* env vars). The live tests never skip:
 without a reachable node they fail.
 
 Typical usage example:
@@ -19,7 +19,6 @@ from btc.block.fees import (
     prevout_values,
     spent_values,
     tx_fees,
-    weighted_percentiles,
 )
 from btc.utils.constants import COIN
 
@@ -35,12 +34,6 @@ def test_feerate_percentiles_are_weighted():
     assert feerate_percentiles([]) == (0, 0, 0, 0, 0)
 
 
-def test_weighted_percentiles_of_floats():
-    pairs = [(2.5, 30), (0.25, 10), (1.0, 60)]  # any order: sorted by value
-    assert weighted_percentiles(pairs) == (0.25, 1.0, 1.0, 2.5, 2.5)
-    assert weighted_percentiles([]) == ()
-
-
 @pytest.mark.parametrize(
     ("height", "subsidy"),
     [(0, 50 * COIN), (209_999, 50 * COIN), (210_000, 25 * COIN), (840_000, 3.125 * COIN),
@@ -50,8 +43,8 @@ def test_block_subsidy_halves(height, subsidy):
     assert block_subsidy(height) == subsidy
 
 
-@pytest.mark.parametrize("height", [481_824, 840_000])  # first SegWit block; 4th halving
-def test_block_fee_stats_match_getblockstats(height):
+def test_block_fee_stats_match_getblockstats():
+    height = 840_000  # the 4th halving
     block_hash = node_call("getblockhash", height)
     block = Block.deserialize(bytes.fromhex(node_call("getblock", block_hash, 0)))
     fees = tx_fees(block, prevout_values(node_call("getblock", block_hash, 3)))

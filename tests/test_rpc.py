@@ -1,12 +1,12 @@
-"""Tests for the async RPC client against the live node (BTC_RPC_* env vars).
-
-Never skips: without credentials or a reachable node, it fails.
+"""Tests for the async RPC client: configuration, credentials, threads and errors. No node
+needed: the live checks in the other test files already call the node through it.
 
 Typical usage example:
 
     uv run pytest tests/test_rpc.py
 """
 
+import pickle
 import threading
 import time
 
@@ -14,28 +14,7 @@ import anyio
 import httpx
 import pytest
 
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
-
-
-@pytest.mark.anyio
-async def test_getblockcount() -> None:
-    cfg = RPCConfig.from_env()
-    try:
-        cfg.auth()
-    except (OSError, ValueError) as e:
-        pytest.fail(f"no RPC credentials: {e}")
-
-    async with AsyncBitcoinRPC(cfg) as rpc:
-        try:
-            height = await rpc.call("getblockcount")
-        except httpx.ConnectError as e:
-            pytest.fail(f"node unreachable at {cfg.url}: {e}")
-
-    assert isinstance(height, int)
-    assert height > 0
-
-
-# --- configuration (no node needed) --------------------------------------------
+from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig, RPCError
 
 
 def test_max_concurrency_defaults_to_32(monkeypatch):
@@ -97,3 +76,10 @@ def test_threads_never_create_clients_at_once(tmp_path, monkeypatch):
     for thread in threads:
         thread.join()
     assert most[0] == 1
+
+
+def test_rpc_error_survives_pickling():
+    # Backfill workers are processes: their errors cross back to the parent by pickle.
+    error = pickle.loads(pickle.dumps(RPCError(-8, "Block height out of range")))
+    assert (error.code, error.message) == (-8, "Block height out of range")
+    assert str(error) == "RPC error -8: Block height out of range"

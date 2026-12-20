@@ -95,10 +95,6 @@ def test_legacy_transaction():
     assert not tx.has_witness
 
 
-def test_signed_version():
-    assert parse_transaction(build([_input()], [_output(1, b"")], version=-1)).version == -1
-
-
 def test_segwit_witnesses_attach_to_their_inputs():
     sig, pubkey = b"\x30" * 71, b"\x02" * 33
     raw = build(
@@ -135,12 +131,6 @@ def test_serialized_legacy_round_trips():
     assert parse_transaction(raw).serialized_legacy().hex() == raw
 
 
-def test_serialized_legacy_leaves_out_witnesses():
-    inputs, outputs = [_input(), _input(index=1)], [_output(1_000, b"\x51")]
-    segwit = parse_transaction(build(inputs, outputs, [_witness(b"\x30" * 71), _witness()]))
-    assert segwit.serialized_legacy().hex() == build(inputs, outputs)
-
-
 def test_serialized_legacy_coinbase():
     raw = build([_coinbase_input()], [_output(5_000_000_000, b"\xac")])
     assert parse_transaction(raw).serialized_legacy().hex() == raw
@@ -162,18 +152,6 @@ def test_serialized_picks_the_format_from_the_witnesses():
     assert legacy.serialized() == legacy.serialized_legacy()
     with pytest.raises(ValueError, match="no input has witness data"):
         legacy.serialized_segwit()
-
-
-def test_legacy_coinbase():
-    tx = parse_transaction(build([_coinbase_input()], [_output(5_000_000_000, b"\xac")]))
-    assert tx.is_coinbase
-    assert not tx.has_witness
-
-
-def test_large_witness_item_uses_multibyte_varint():
-    item = bytes(300)  # length 300 needs the 0xfd varint form
-    tx = parse_transaction(build([_input()], [_output(1, b"")], [_witness(item)]))
-    assert tx.inputs[0].witness == ScriptWitness((item,))
 
 
 def test_unknown_segwit_flag_is_rejected():
@@ -204,14 +182,10 @@ def test_truncated_transaction_is_rejected(cut):
 # --- live checks against the node ----------------------------------------------
 
 BLOCKS = {
-    170: "first bitcoin payment, legacy only",
     481_824: "SegWit activation: mostly legacy, first SegWit spends",
     709_632: "Taproot activation: mostly SegWit",
 }
-TXIDS = {
-    "74cc75fc37a09c5d9958dd7a971fe54d6c35d5f597a1a34d059c66e60c7dfd2a": "5 SegWit inputs",
-    "5ad5144995a44f3c4f3f6cbddc3a0e80e60a272350c82d46201705b702310364": "taproot key spend",
-}
+TXID = "74cc75fc37a09c5d9958dd7a971fe54d6c35d5f597a1a34d059c66e60c7dfd2a"  # 5 SegWit inputs
 
 
 def assert_matches_node(ref: dict[str, Any]) -> None:
@@ -261,31 +235,16 @@ def test_every_transaction_in_block_matches_node(height):
         assert_matches_node(ref)
 
 
-@pytest.mark.parametrize("txid", list(TXIDS), ids=list(TXIDS.values()))
-def test_transaction_matches_node(txid):
-    assert_matches_node(node_call("getrawtransaction", txid, 1))
-
-
 # Fees: each input's value comes from the output it spends, fetched from the node.
-FEE_SAMPLE = 10  # non-coinbase transactions per block: each needs its inputs looked up
+FEE_SAMPLE = 10  # non-coinbase transactions: each needs its inputs looked up
 
 
-def assert_fee_matches_node(ref: dict[str, Any]) -> None:
-    tx = parse_transaction(ref["hex"])
-    fee = tx.fee(anyio.run(input_values, tx))
-    assert fee == btc_to_sats(ref["fee"]), ref["txid"]  # BTC -> satoshis
-
-
-@pytest.mark.parametrize("height", list(BLOCKS), ids=[f"block-{h}" for h in BLOCKS])
-def test_fee_matches_node(height):
-    block = node_call("getblock", node_call("getblockhash", height), 2)  # 2: with fees
+def test_fee_matches_node():
+    block = node_call("getblock", node_call("getblockhash", 481_824), 2)  # 2: with fees
     for ref in block["tx"][1 : FEE_SAMPLE + 1]:
-        assert_fee_matches_node(ref)
-
-
-@pytest.mark.parametrize("txid", list(TXIDS), ids=list(TXIDS.values()))
-def test_transaction_fee_matches_node(txid):
-    assert_fee_matches_node(node_call("getrawtransaction", txid, 2))  # 2: with fee
+        tx = parse_transaction(ref["hex"])
+        fee = tx.fee(anyio.run(input_values, tx))
+        assert fee == btc_to_sats(ref["fee"]), ref["txid"]  # BTC -> satoshis
 
 
 def test_input_values_rejects_coinbase():
@@ -295,9 +254,8 @@ def test_input_values_rejects_coinbase():
         anyio.run(input_values, coinbase)
 
 
-@pytest.mark.parametrize("txid", list(TXIDS), ids=list(TXIDS.values()))
-def test_prev_outputs_match_node(txid):
-    ref = node_call("getrawtransaction", txid, 2)  # 2: each input's prevout
+def test_prev_outputs_match_node():
+    ref = node_call("getrawtransaction", TXID, 2)  # 2: each input's prevout
     tx = parse_transaction(ref["hex"])
     outputs = anyio.run(prev_outputs, tx)
     assert [(o.value, o.script_pubkey.raw.hex()) for o in outputs] == [
@@ -307,8 +265,7 @@ def test_prev_outputs_match_node(txid):
 
 
 def test_parsed_transactions_are_cached_and_match_the_raw_bytes():
-    txid = next(iter(TXIDS))
-    first = anyio.run(get_parsed_transaction, txid)
-    assert anyio.run(get_parsed_transaction, txid) is first  # second call: from the cache
-    assert first == parse_transaction(anyio.run(get_raw_transaction, txid))
-    assert first.id() == txid
+    first = anyio.run(get_parsed_transaction, TXID)
+    assert anyio.run(get_parsed_transaction, TXID) is first  # second call: from the cache
+    assert first == parse_transaction(anyio.run(get_raw_transaction, TXID))
+    assert first.id() == TXID

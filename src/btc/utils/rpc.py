@@ -61,6 +61,11 @@ class RPCError(Exception):
         self.code = code
         self.message = message
 
+    def __reduce__(self) -> tuple[type[RPCError], tuple[int, str]]:
+        # Pickle rebuilds exceptions from self.args (the formatted text), which doesn't fit
+        # __init__; without this, an RPCError in a backfill worker process is lost.
+        return type(self), (self.code, self.message)
+
 
 @dataclass(frozen=True, slots=True)
 class RPCConfig:
@@ -180,7 +185,8 @@ class AsyncBitcoinRPC:
             raise
 
         if error := body.get("error"):
-            log.error("RPC %s failed: %s (code %s)", method, error["message"], error["code"])
+            reason = error["message"].partition("\n")[0]  # wrong arguments: a whole help page
+            log.error("RPC %s failed: %s (code %s)", method, reason, error["code"])
             raise RPCError(error["code"], error["message"])
         log.debug("%s took %.4fs", method, perf_counter() - start_time)  # not the result: huge
         return body["result"]
