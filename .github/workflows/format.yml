@@ -1,0 +1,34 @@
+name: Format
+
+# Runs on GitHub's runners, not zbook: it needs no node, so it is safe for anyone's pull request.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: Format
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 (Node 24)
+
+      - name: Install ruff
+        run: uv sync --locked --no-install-project  # the version in uv.lock; no C++ build
+
+      - name: Check formatting
+        # --diff prints the changes `ruff format` would make, so the log shows what to fix.
+        run: uv run --no-sync ruff format --check --diff .
