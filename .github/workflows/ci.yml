@@ -1,11 +1,10 @@
 name: CI
 
-# The tests that need the node. The jobs run on zbook, a self-hosted runner on the owner's own
-# machine (next to the node), so only code the owner pushes may run there: no pull_request trigger,
-# and every job checks the actor. The format check is in format.yml, on GitHub's runners.
+# The tests that need the node, on a self-hosted runner next to it. Started by hand only
+# (Actions > CI > Run workflow), and every job checks the actor, so only the owner's runs reach that
+# machine. With no runner registered, a run waits in the queue. The format check is in format.yml,
+# on GitHub's runners.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
