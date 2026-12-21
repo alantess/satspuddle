@@ -17,7 +17,7 @@
 #include <thread>
 #include <vector>
 
-namespace btc {
+namespace satspuddle {
 
 class BlockPipeline {
 public:
@@ -59,4 +59,4 @@ private:
   std::vector<std::jthread> workers_;
 };
 
-} // namespace btc
+} // namespace satspuddle

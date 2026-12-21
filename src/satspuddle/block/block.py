@@ -19,22 +19,28 @@ from dataclasses import dataclass
 from io import BytesIO
 from typing import Self
 
-from btc.block.constants import BITS_MASK, BITS_SIGN, HEADER_SIZE, MAX_BLOCK_WEIGHT, MAX_TARGET
-from btc.hash.hashes import double_sha256
-from btc.hash.merkle import compute_merkle_root
-from btc.tx.constants import WITNESS_SCALE_FACTOR
-from btc.tx.parser import read_transaction
-from btc.tx.transaction import Transaction
-from btc.utils.constants import HASH_SIZE, INT32_RANGE, UINT32_RANGE
-from btc.utils.encoding import (
+from satspuddle.block.constants import (
+    BITS_MASK,
+    BITS_SIGN,
+    HEADER_SIZE,
+    MAX_BLOCK_WEIGHT,
+    MAX_TARGET,
+)
+from satspuddle.hash.hashes import double_sha256
+from satspuddle.hash.merkle import compute_merkle_root
+from satspuddle.tx.constants import WITNESS_SCALE_FACTOR
+from satspuddle.tx.parser import read_transaction
+from satspuddle.tx.transaction import Transaction
+from satspuddle.utils.constants import HASH_SIZE, INT32_RANGE, UINT32_RANGE
+from satspuddle.utils.encoding import (
     encode_varint,
     hash_to_hex,
     int_to_little_endian,
     little_endian_to_int,
     read_varint,
 )
-from btc.utils.helpers import check_range, check_size, read_exact
-from btc.utils.log import get_logger, log_error
+from satspuddle.utils.helpers import check_range, check_size, read_exact
+from satspuddle.utils.log import get_logger, log_error
 
 __all__ = ["Block", "BlockHeader", "bits_to_target"]
 

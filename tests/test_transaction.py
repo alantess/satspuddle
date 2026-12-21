@@ -9,9 +9,16 @@ from dataclasses import replace
 
 import pytest
 
-from btc.hash.hashes import double_sha256
-from btc.script.script import Script, ScriptWitness
-from btc.tx.transaction import NULL_OUTPOINT, CoinbaseInput, Outpoint, Transaction, TxIn, TxOut
+from satspuddle.hash.hashes import double_sha256
+from satspuddle.script.script import Script, ScriptWitness
+from satspuddle.tx.transaction import (
+    NULL_OUTPOINT,
+    CoinbaseInput,
+    Outpoint,
+    Transaction,
+    TxIn,
+    TxOut,
+)
 
 SPEND = TxIn(Outpoint(bytes.fromhex("ab" * 32), 0), script_sig=Script(b"\x00"))
 OUT = TxOut(value=5_000_000_000, script_pubkey=Script(b"\x51"))

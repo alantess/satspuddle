@@ -11,7 +11,7 @@
 
 #include <stdexcept>
 
-namespace btc {
+namespace satspuddle {
 namespace {
 
 // OpenSSL returns 1 on success. Hashing only fails if OpenSSL itself is broken,
@@ -74,4 +74,4 @@ std::string to_hex(Bytes data) {
   return hex;
 }
 
-} // namespace btc
+} // namespace satspuddle

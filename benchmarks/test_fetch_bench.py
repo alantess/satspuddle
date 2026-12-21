@@ -10,9 +10,9 @@ Typical usage example:
 import anyio
 import pytest
 
-from btc.tx.fetch import get_parsed_transaction, get_raw_transaction, input_values
-from btc.tx.parser import parse_transaction
-from btc.tx.transaction import Transaction
+from satspuddle.tx.fetch import get_parsed_transaction, get_raw_transaction, input_values
+from satspuddle.tx.parser import parse_transaction
+from satspuddle.tx.transaction import Transaction
 
 # Block 709,650: 106 inputs spending outputs of 103 different transactions.
 TXID_106_INPUTS = "2250615135b7190446e4e4866ec16c6ca8dc27709203c425a69c9e8b3b1dd8f2"

@@ -3,7 +3,7 @@
 
 #include <utility>
 
-namespace btc {
+namespace satspuddle {
 namespace {
 
 // What an exported struct points to. Its release function deletes this.
@@ -95,4 +95,4 @@ void ArrowTable::export_to(ArrowSchema &schema, ArrowArray &array) const {
   }
 }
 
-} // namespace btc
+} // namespace satspuddle

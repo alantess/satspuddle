@@ -15,11 +15,11 @@ from typing import Any
 import polars as pl
 import pytest
 
-from btc.block.block import Block
-from btc.block.fees import BlockFeeStats
-from btc.mempool.estimates import FeeEstimate, MempoolHealth
-from btc.mempool.mempool import MempoolStats
-from btc.utils.storage import (
+from satspuddle.block.block import Block
+from satspuddle.block.fees import BlockFeeStats
+from satspuddle.mempool.estimates import FeeEstimate, MempoolHealth
+from satspuddle.mempool.mempool import MempoolStats
+from satspuddle.utils.storage import (
     BufferClosed,
     DataBuffer,
     Table,

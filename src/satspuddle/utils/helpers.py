@@ -1,7 +1,7 @@
 from typing import BinaryIO
 
-from btc.utils.constants import COIN
-from btc.utils.log import get_logger, log_error
+from satspuddle.utils.constants import COIN
+from satspuddle.utils.log import get_logger, log_error
 
 __all__ = ["btc_to_sats", "check_range", "check_size", "read_exact"]
 

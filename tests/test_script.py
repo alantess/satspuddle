@@ -10,10 +10,10 @@ import io
 
 import pytest
 
-from btc.script.constants import OpCode
-from btc.script.errors import ScriptError, ScriptErrorCode
-from btc.script.script import Script, ScriptWitness
-from btc.utils.constants import UINT32_MAX
+from satspuddle.script.constants import OpCode
+from satspuddle.script.errors import ScriptError, ScriptErrorCode
+from satspuddle.script.script import Script, ScriptWitness
+from satspuddle.utils.constants import UINT32_MAX
 
 
 @pytest.mark.parametrize("raw", [bytearray(b"\x51\x52"), memoryview(b"\x51\x52")])

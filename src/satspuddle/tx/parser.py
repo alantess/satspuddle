@@ -13,13 +13,13 @@ from dataclasses import replace
 from io import SEEK_CUR, BytesIO
 from typing import BinaryIO
 
-from btc.script.script import Script, ScriptWitness
-from btc.tx.constants import SEGWIT_FLAG, SEGWIT_MARKER
-from btc.tx.transaction import CoinbaseInput, Outpoint, Transaction, TxIn, TxOut
-from btc.utils.constants import HASH_SIZE
-from btc.utils.encoding import little_endian_to_int, read_varint
-from btc.utils.helpers import read_exact
-from btc.utils.log import get_logger, log_error
+from satspuddle.script.script import Script, ScriptWitness
+from satspuddle.tx.constants import SEGWIT_FLAG, SEGWIT_MARKER
+from satspuddle.tx.transaction import CoinbaseInput, Outpoint, Transaction, TxIn, TxOut
+from satspuddle.utils.constants import HASH_SIZE
+from satspuddle.utils.encoding import little_endian_to_int, read_varint
+from satspuddle.utils.helpers import read_exact
+from satspuddle.utils.log import get_logger, log_error
 
 log = get_logger("tx_parser")
 

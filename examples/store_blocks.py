@@ -50,20 +50,20 @@ import anyio
 import polars as pl
 import psutil
 
-from btc.block.block import Block
-from btc.block.fees import block_fee_stats, spent_values, tx_fees
-from btc.mempool.estimates import (
+from satspuddle.block.block import Block
+from satspuddle.block.fees import block_fee_stats, spent_values, tx_fees
+from satspuddle.mempool.estimates import (
     ESTIMATES,
     EstimateUnavailable,
     fee_estimate,
     mempool_health,
     mempool_share,
 )
-from btc.mempool.mempool import fetch_mempool
-from btc.mempool.tracker import MempoolTracker
-from btc.utils.log import get_logger
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
-from btc.utils.storage import (
+from satspuddle.mempool.mempool import fetch_mempool
+from satspuddle.mempool.tracker import MempoolTracker
+from satspuddle.utils.log import get_logger
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCConfig
+from satspuddle.utils.storage import (
     DataBuffer,
     Table,
     compact,
@@ -71,7 +71,7 @@ from btc.utils.storage import (
     load_table,
     stored_heights,
 )
-from btc.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
+from satspuddle.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
 
 log = get_logger("store_blocks")
 

@@ -7,9 +7,9 @@ Typical usage example:
 
 import pytest
 
-from btc.script.errors import ScriptError
-from btc.script.script import ScriptNum
-from btc.utils.constants import INT32_MAX, INT32_MIN, INT64_MAX, INT64_MIN
+from satspuddle.script.errors import ScriptError
+from satspuddle.script.script import ScriptNum
+from satspuddle.utils.constants import INT32_MAX, INT32_MIN, INT64_MAX, INT64_MIN
 
 # (value, minimal encoding as hex)
 ENCODINGS = [

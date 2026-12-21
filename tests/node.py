@@ -16,7 +16,7 @@ import anyio
 import httpx
 import pytest
 
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCConfig
 
 
 def node_call(method: str, *params: Any) -> Any:

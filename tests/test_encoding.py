@@ -9,7 +9,7 @@ from io import BytesIO
 
 import pytest
 
-from btc.utils.encoding import encode_varint, read_varint
+from satspuddle.utils.encoding import encode_varint, read_varint
 
 
 @pytest.mark.parametrize(

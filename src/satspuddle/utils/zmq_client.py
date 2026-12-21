@@ -29,7 +29,7 @@ from typing import Final, Self
 import zmq
 import zmq.asyncio
 
-from btc.utils.log import get_logger, log_error
+from satspuddle.utils.log import get_logger, log_error
 
 __all__ = ["SequenceEvent", "SequenceLabel", "Topic", "ZMQConfig", "ZMQMessage", "ZMQSubscriber"]
 

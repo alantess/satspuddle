@@ -24,8 +24,8 @@ from rich.live import Live
 from rich.table import Table
 from rich.text import Text
 
-from btc.block.fees import PERCENTILES
-from btc.mempool.estimates import (
+from satspuddle.block.fees import PERCENTILES
+from satspuddle.mempool.estimates import (
     MIN_SHARE,
     EstimateUnavailable,
     MempoolHealth,
@@ -33,10 +33,10 @@ from btc.mempool.estimates import (
     mempool_health,
     mempool_share,
 )
-from btc.mempool.mempool import FEERATE_LEVELS, MempoolStats, mempool_stats
-from btc.mempool.tracker import BlockUpdate, MempoolTracker
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
-from btc.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
+from satspuddle.mempool.mempool import FEERATE_LEVELS, MempoolStats, mempool_stats
+from satspuddle.mempool.tracker import BlockUpdate, MempoolTracker
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCConfig
+from satspuddle.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
 
 BLOCK_VSIZE = 1_000_000  # a full block, in vbytes: vsize / BLOCK_VSIZE = blocks to clear
 

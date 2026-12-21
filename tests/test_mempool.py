@@ -17,18 +17,24 @@ import anyio
 import pytest
 from node import node_run
 
-from btc.block.block import Block
-from btc.mempool.mempool import (
+from satspuddle.block.block import Block
+from satspuddle.mempool.mempool import (
     FEERATE_LEVELS,
     MempoolEntry,
     MempoolExit,
     fetch_mempool,
     mempool_stats,
 )
-from btc.mempool.tracker import BlockUpdate, MempoolTracker
-from btc.utils.helpers import btc_to_sats
-from btc.utils.rpc import AsyncBitcoinRPC, RPCError
-from btc.utils.zmq_client import SequenceEvent, SequenceLabel, Topic, ZMQConfig, ZMQSubscriber
+from satspuddle.mempool.tracker import BlockUpdate, MempoolTracker
+from satspuddle.utils.helpers import btc_to_sats
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCError
+from satspuddle.utils.zmq_client import (
+    SequenceEvent,
+    SequenceLabel,
+    Topic,
+    ZMQConfig,
+    ZMQSubscriber,
+)
 
 RAW_170 = bytes.fromhex((Path(__file__).parent / "data/block_170.hex").read_text())
 HASH_169 = "000000002a22cfee1f2c846adbd12b3e183d4f97683f85dad08a79780a84bd55"

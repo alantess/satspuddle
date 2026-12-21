@@ -1,10 +1,23 @@
 [project]
-name = "btcv2-impl"
-version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
+name = "satspuddle"
+version = "0.2.0"
+description = "Bitcoin data pipeline: blocks, fees, mempool and fee estimates from your own node, with a C++ core that reads its block files."
+dynamic = ["readme"]  # README.md, with links that work on PyPI: see the end of this file
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
-    { name = "Alan Tessier", email = "alantessier97@gmail.com" }
+    { name = "Alan Tessier", email = "alantsr.social@gmail.com" }
+]
+keywords = ["bitcoin", "bitcoin-core", "mempool", "fee-estimation", "arrow", "polars"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Office/Business :: Financial",
+    "Typing :: Typed",
 ]
 requires-python = ">=3.14"
 dependencies = [
@@ -12,24 +25,53 @@ dependencies = [
     "httpx>=0.29.0",
     "polars>=2.2.0",
     "psutil>=7.2.2",
-    "pympler>=1.1",
-    "pytest>=9.2.0",
     "pyzmq>=27.3.0",
     "rich>=15.0.0",
 ]
 
 [project.scripts]
-btcv2-impl = "btc:main"
+satspuddle = "satspuddle:main"
+
+[project.urls]
+Homepage = "https://github.com/alantess/satspuddle"
 
 [build-system]
-requires = ["uv_build>=0.13.5,<0.14.0"]
-build-backend = "uv_build"
+# scikit-build-core runs CMake on core/; CMake gets OpenSSL through Conan.
+requires = ["scikit-build-core>=1.2", "nanobind>=3.1", "conan>=2.35"]
+build-backend = "scikit_build_core.build"
 
-[tool.uv.build-backend]
-module-name = "btc"
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.version = ">=3.30"
+cmake.source-dir = "core"
+cmake.build-type = "Release"
+build-dir = "build/{wheel_tag}"  # kept, so a rebuild only compiles what changed
+wheel.packages = ["src/satspuddle"]
+metadata.readme.provider = "scikit_build_core.metadata.fancy_pypi_readme"
+sdist.exclude = [".github", "docs", "core/out.log"]
+
+[tool.cibuildwheel]
+build = "cp314-manylinux_x86_64"
+manylinux-x86_64-image = "manylinux_2_34"  # GCC 14, glibc 2.34 or newer
+test-requires = ["pytest"]
+test-command = "pytest {project}/tests/test_core.py -q"
+
+[tool.cibuildwheel.linux]
+before-all = "dnf install -y perl-core"  # OpenSSL's build needs Perl's standard modules
+
+[tool.uv]
+# uv rebuilds the C++ core when one of these changes (uv sync, uv run).
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "core/**/*.cpp" },
+    { file = "core/**/*.hpp" },
+    { file = "core/**/CMakeLists.txt" },
+    { file = "core/conanfile.py" },
+    { file = "core/conan.lock" },
+]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]  # benchmarks/ runs separately: uv run pytest benchmarks/
+testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
@@ -39,7 +81,28 @@ dev = [
     "cmake>=4.5.1",
     "conan>=2.35.0",
     "matplotlib>=3.11.2",
+    "nanobind>=3.1.0",
     "ninja>=1.13.2",
+    "pytest>=9.2.0",
     "pytest-benchmark>=5.3.1",
     "ruff>=0.17.7",
 ]
+
+# PyPI shows README.md without the repository around it: point its pictures and links at GitHub.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((docs/[^)]+\.png)\)'
+replacement = '](https://raw.githubusercontent.com/alantess/satspuddle/main/\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((#[^)]+)\)'
+replacement = '](https://github.com/alantess/satspuddle\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://)([^)]+)\)'
+replacement = '](https://github.com/alantess/satspuddle/blob/main/\1)'

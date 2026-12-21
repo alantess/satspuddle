@@ -14,12 +14,17 @@ import anyio
 import pytest
 from node import node_call
 
-from btc.script.script import ScriptWitness
-from btc.tx.fetch import get_parsed_transaction, get_raw_transaction, input_values, prev_outputs
-from btc.tx.parser import parse_transaction
-from btc.tx.transaction import CoinbaseInput, TxIn
-from btc.utils.encoding import encode_varint
-from btc.utils.helpers import btc_to_sats
+from satspuddle.script.script import ScriptWitness
+from satspuddle.tx.fetch import (
+    get_parsed_transaction,
+    get_raw_transaction,
+    input_values,
+    prev_outputs,
+)
+from satspuddle.tx.parser import parse_transaction
+from satspuddle.tx.transaction import CoinbaseInput, TxIn
+from satspuddle.utils.encoding import encode_varint
+from satspuddle.utils.helpers import btc_to_sats
 
 # --- hand-built transactions ---------------------------------------------------
 

@@ -1,6 +1,6 @@
 """Benchmarks for the C++ core: from the node's block files to Polars tables in memory.
 
-Needs the node's block files on this machine; skipped if the C++ module isn't built.
+Needs the node's block files on this machine; skipped without them.
 
 Typical usage example:
 
@@ -13,10 +13,11 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-pytest.importorskip("btc.satspuddle_core", reason="build the SatsPuddle Core C++ module first")
-from btc.satspuddle_core import Batch, BlockPipeline
+from satspuddle.satspuddle_core import Batch, BlockPipeline
 
 BLOCKS_DIR = Path.home() / ".bitcoin/blocks"
+if not BLOCKS_DIR.is_dir():
+    pytest.skip(f"no block files in {BLOCKS_DIR}", allow_module_level=True)
 HEIGHTS = range(840_000, 841_000)
 N_THREADS = min(os.process_cpu_count() or 1, 64)
 

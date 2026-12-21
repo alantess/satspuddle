@@ -1,9 +1,7 @@
-"""Tests for btc.satspuddle_core: its tables must equal the ones the Python code builds.
+"""Tests for satspuddle.satspuddle_core: its tables must equal the ones the Python code builds.
 
-They run on small fake block files (blockfiles.py), so no node is needed. Build the module
-first, from core/; without it these tests are skipped:
-
-    uv run conan build . -pr:a ./conan.profile --build=missing
+They run on small fake block files (blockfiles.py), so no node is needed. The module is built
+with the package (uv sync), so a missing module fails here instead of being skipped.
 
 Typical usage example:
 
@@ -27,10 +25,9 @@ from blockfiles import (
 )
 from polars.testing import assert_frame_equal
 
-from btc.block.fees import block_fee_stats, tx_fees
-from btc.utils.storage import DataBuffer, Table
-
-core = pytest.importorskip("btc.satspuddle_core", reason="build core/ first")
+import satspuddle.satspuddle_core as core
+from satspuddle.block.fees import block_fee_stats, tx_fees
+from satspuddle.utils.storage import DataBuffer, Table
 
 TABLES = (Table.BLOCKS, Table.TX_FEES, Table.BLOCK_FEES)
 XOR_KEY = bytes.fromhex("0123456789abcdef")

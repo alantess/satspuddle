@@ -1,4 +1,4 @@
-# `btc.script`
+# `satspuddle.script`
 
 Bitcoin Script: the small stack language that locks every output and unlocks every
 input. This package parses, builds and reads scripts; it does not run them (no
@@ -13,7 +13,7 @@ interpreter or signature checks). Modeled on Bitcoin Core's `src/script/script.h
 | `script.py` | `Script`, `ScriptWitness`, `ScriptNum`, `get_op_name`, `get_script_op` |
 | `errors.py` | `ScriptError` and `ScriptErrorCode`: the two Core `ScriptError_t` codes parsing raises (`BAD_OPCODE`, `SCRIPTNUM`) |
 
-Shared integer bounds (`INT32_MIN`, `UINT32_MAX`, …) live in `btc/utils/constants.py`.
+Shared integer bounds (`INT32_MIN`, `UINT32_MAX`, …) live in `satspuddle/utils/constants.py`.
 
 ## Design
 
@@ -48,9 +48,9 @@ Shared integer bounds (`INT32_MIN`, `UINT32_MAX`, …) live in `btc/utils/consta
 | Display | `to_asm()` (the node's `asm` format), `repr()` → `Script(OP_DUP OP_HASH160 … OP_CHECKSIG)` |
 
 ```python
-from btc.hash.hashes import hash160
-from btc.script.constants import OpCode
-from btc.script.script import Script
+from satspuddle.hash.hashes import hash160
+from satspuddle.script.constants import OpCode
+from satspuddle.script.script import Script
 
 redeem = (
     Script()

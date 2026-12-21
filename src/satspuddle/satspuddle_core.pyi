@@ -1,4 +1,4 @@
-"""Type stubs for btc.satspuddle_core, the C++ block pipeline.
+"""Type stubs for satspuddle.satspuddle_core, the C++ block pipeline.
 
 Typical usage example:
 

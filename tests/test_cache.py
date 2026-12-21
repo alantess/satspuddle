@@ -8,7 +8,7 @@ Typical usage example:
 import anyio
 import pytest
 
-from btc.utils.cache import async_lru_cache
+from satspuddle.utils.cache import async_lru_cache
 
 
 def make_counted(maxsize: int):

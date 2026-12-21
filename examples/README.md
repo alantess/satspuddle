@@ -22,7 +22,7 @@ uv run python examples/store_blocks.py show data/                              #
 Read it back:
 
 ```python
-from btc.utils.storage import Table, load_blocks, load_range
+from satspuddle.utils.storage import Table, load_blocks, load_range
 
 blocks = load_blocks("data/", 840_000, 840_999).collect()  # one row per block, with its fees
 fees = load_range("data/", Table.TX_FEES, 840_000, 840_009).collect()
@@ -58,4 +58,4 @@ uv run python examples/examples.py block 170
 uv run python examples/examples.py core               # load a block range, then look around in it
 ```
 
-`core` needs [the C++ core](../core/README.md#install-and-set-up) and the node on this machine.
+`core` needs the node's block files on this machine ([the C++ core](../core/README.md)).

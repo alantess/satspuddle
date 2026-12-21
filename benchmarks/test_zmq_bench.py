@@ -15,8 +15,14 @@ from itertools import cycle, islice
 import anyio
 import pytest
 
-from btc.tx.parser import parse_transaction
-from btc.utils.zmq_client import SequenceEvent, SequenceLabel, Topic, ZMQConfig, ZMQSubscriber
+from satspuddle.tx.parser import parse_transaction
+from satspuddle.utils.zmq_client import (
+    SequenceEvent,
+    SequenceLabel,
+    Topic,
+    ZMQConfig,
+    ZMQSubscriber,
+)
 
 MAX_TXS = 200
 MAX_SECONDS = 20

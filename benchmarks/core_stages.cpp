@@ -56,21 +56,22 @@ int main(int argc, char **argv) try {
   const int count = std::stoi(argv[3]);
   const int threads = std::stoi(argv[4]);
 
-  btc::XorKey key{}; // stays zero if there is no xor.dat
+  satspuddle::XorKey key{}; // stays zero if there is no xor.dat
   std::ifstream(dir / "xor.dat", std::ios::binary)
       .read(reinterpret_cast<char *>(key.data()), key.size());
   std::vector<int> heights(count);
   std::iota(heights.begin(), heights.end(), first);
   const int all_threads = std::max(1u, std::thread::hardware_concurrency());
-  const btc::BlockIndex index(dir, heights, 6, all_threads, nullptr);
+  const satspuddle::BlockIndex index(dir, heights, 6, all_threads, nullptr);
 
   // Read: raw blocks from the files into memory, decrypted.
   std::atomic<std::uint64_t> bytes = 0;
   const double read_seconds = timed(count, threads, [&](int i) {
     thread_local std::vector<std::uint8_t> buffer;
-    const btc::BlockLocation &block = index.at(heights[i]);
+    const satspuddle::BlockLocation &block = index.at(heights[i]);
     buffer.resize(block.record.size);
-    btc::BlockFile(dir, btc::BlockFile::Kind::block, block.file, key)
+    satspuddle::BlockFile(dir, satspuddle::BlockFile::Kind::block, block.file,
+                          key)
         .read(block.record.offset, buffer);
     bytes += buffer.size();
   });
@@ -78,13 +79,13 @@ int main(int argc, char **argv) try {
               static_cast<unsigned long long>(bytes));
 
   // Write: parsed blocks into tables.
-  std::vector<btc::Block> blocks(count);
+  std::vector<satspuddle::Block> blocks(count);
   timed(count, all_threads, [&](int i) {
     thread_local std::vector<std::uint8_t> buffer;
     index.load(heights[i], blocks[i], buffer);
   });
-  std::vector<std::optional<btc::Batch>> batches((count + kBatchBlocks - 1) /
-                                                 kBatchBlocks);
+  std::vector<std::optional<satspuddle::Batch>> batches(
+      (count + kBatchBlocks - 1) / kBatchBlocks);
   const double write_seconds =
       timed(static_cast<int>(batches.size()), threads, [&](int i) {
         const int begin = i * kBatchBlocks;
@@ -92,13 +93,13 @@ int main(int argc, char **argv) try {
         std::size_t rows = 0;
         for (int b = begin; b < end; ++b)
           rows += blocks[b].transactions.size();
-        btc::BatchBuilder builder(rows);
+        satspuddle::BatchBuilder builder(rows);
         for (int b = begin; b < end; ++b)
           builder.add(heights[b], blocks[b]);
         batches[i] = std::move(builder).finish();
       });
   long long rows = 0;
-  for (const std::optional<btc::Batch> &batch : batches)
+  for (const std::optional<satspuddle::Batch> &batch : batches)
     rows += batch->tx_fees.rows();
   std::printf("write %.6f %lld\n", write_seconds, rows);
 } catch (const std::exception &error) {

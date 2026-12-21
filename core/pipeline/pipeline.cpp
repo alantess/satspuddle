@@ -7,7 +7,7 @@
 #include <functional>
 #include <utility>
 
-namespace btc {
+namespace satspuddle {
 namespace {
 
 constexpr unsigned kMaxThreads = 64;
@@ -167,4 +167,4 @@ Batch BlockPipeline::build(const std::vector<int> &heights, Block &block,
   return std::move(builder).finish();
 }
 
-} // namespace btc
+} // namespace satspuddle

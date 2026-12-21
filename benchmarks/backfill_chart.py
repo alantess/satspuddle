@@ -26,7 +26,7 @@ import anyio
 import matplotlib.pyplot as plt
 import psutil
 
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCConfig
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "examples" / "store_blocks.py"

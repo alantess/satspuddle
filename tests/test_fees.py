@@ -10,8 +10,8 @@ Typical usage example:
 import pytest
 from node import node_call, node_rest
 
-from btc.block.block import Block
-from btc.block.fees import (
+from satspuddle.block.block import Block
+from satspuddle.block.fees import (
     TxFee,
     block_fee_stats,
     block_subsidy,
@@ -20,7 +20,7 @@ from btc.block.fees import (
     spent_values,
     tx_fees,
 )
-from btc.utils.constants import COIN
+from satspuddle.utils.constants import COIN
 
 
 def test_feerate_is_whole_sats_per_vbyte_rounded_down():

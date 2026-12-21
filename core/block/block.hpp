@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace btc {
+namespace satspuddle {
 constexpr auto kHeaderSize = 80;
 struct DataError : std::invalid_argument {
   using std::invalid_argument::invalid_argument;
@@ -76,4 +76,4 @@ void apply_undo(Bytes undo, Block &out);
 std::uint64_t decompress_amount(std::uint64_t compressed) noexcept;
 BlockFeeStats block_fee_stats(int height, const Block &block);
 
-} // namespace btc
+} // namespace satspuddle

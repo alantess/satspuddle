@@ -2,7 +2,7 @@
 
 from typing import Final
 
-from btc.utils.constants import HASH_SIZE
+from satspuddle.utils.constants import HASH_SIZE
 
 __all__ = [
     "COINBASE_SCRIPT_MAX_SIZE",

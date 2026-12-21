@@ -11,7 +11,7 @@
 
 struct SHA256state_st; // OpenSSL's SHA256_CTX
 
-namespace btc {
+namespace satspuddle {
 
 using Bytes = std::span<const std::uint8_t>;
 using Hash256 = std::array<std::uint8_t, 32>; // raw bytes, in hashing order
@@ -37,4 +37,4 @@ Hash256 double_sha256(Bytes data);
 // Lowercase hex in the order given; txids and block hashes are shown reversed.
 std::string to_hex(Bytes data);
 
-} // namespace btc
+} // namespace satspuddle

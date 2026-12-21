@@ -5,7 +5,7 @@
 #include <ranges>
 #include <utility>
 
-namespace btc {
+namespace satspuddle {
 namespace {
 
 ArrowColumn column(const char *name, const Int64Column &values) {
@@ -154,4 +154,4 @@ Batch BatchBuilder::finish() && {
           .refused = std::move(refused_)};
 }
 
-} // namespace btc
+} // namespace satspuddle

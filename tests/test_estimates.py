@@ -12,7 +12,7 @@ import anyio
 import pytest
 from node import node_run
 
-from btc.mempool.estimates import (
+from satspuddle.mempool.estimates import (
     MIN_SHARE,
     EstimateUnavailable,
     FeeEstimate,
@@ -21,7 +21,7 @@ from btc.mempool.estimates import (
     mempool_health,
     mempool_share,
 )
-from btc.utils.rpc import AsyncBitcoinRPC, RPCError
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCError
 
 
 def fake_rpc(answers: dict[tuple[str, str], Any]) -> AsyncBitcoinRPC:

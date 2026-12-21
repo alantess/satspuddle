@@ -12,10 +12,10 @@ from dataclasses import replace
 import pytest
 from node import node_call
 
-from btc.block.block import Block, BlockHeader, bits_to_target
-from btc.block.constants import MAX_TARGET
-from btc.hash.hashes import double_sha256
-from btc.hash.merkle import compute_merkle_root
+from satspuddle.block.block import Block, BlockHeader, bits_to_target
+from satspuddle.block.constants import MAX_TARGET
+from satspuddle.hash.hashes import double_sha256
+from satspuddle.hash.merkle import compute_merkle_root
 
 GENESIS_HEADER = bytes.fromhex(
     "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b2"

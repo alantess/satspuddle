@@ -1,7 +1,8 @@
-"""A from-scratch Bitcoin implementation in Python.
+"""SatsPuddle: blocks, fees, the mempool and fee estimates from your own Bitcoin node.
 
 Subpackages: ``hash``, ``script`` (parsing and reading scripts), ``tx`` (transactions,
 parsing and fetching them from a node), ``block`` (blocks and fees), ``mempool`` and ``utils``.
+``satspuddle_core`` is the C++ core: it loads blocks straight from the node's block files.
 
 Typical usage example:
 
@@ -11,4 +12,4 @@ Typical usage example:
 
 
 def main() -> None:
-    print("Hello from btcv2-impl!")
+    print("SatsPuddle: see README.md, examples/ and scripts/ for what to run.")

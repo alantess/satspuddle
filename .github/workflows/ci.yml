@@ -33,11 +33,11 @@ jobs:
         run: uv python install  # reads .python-version
 
       - name: Install dependencies
-        run: uv sync --locked
+        run: uv sync --locked --no-install-project  # ruff only: no need to build the C++ core
 
       - name: Check formatting
         # --diff prints the changes `ruff format` would make, so the log shows what to fix.
-        run: uv run ruff format --check --diff .
+        run: uv run --no-sync ruff format --check --diff .
 
   test:
     name: Tests
@@ -60,9 +60,6 @@ jobs:
       - name: Install Python
         run: uv python install  # reads .python-version
 
-      - name: Install dependencies
-        run: uv sync --locked
-
       - name: Check the C++ build tools
         shell: bash
         run: |
@@ -72,13 +69,12 @@ jobs:
           done
           exit $missing
 
-      - name: Build the C++ core
-        # Without the module, tests/test_core.py would be skipped.
-        working-directory: core
+      - name: Install dependencies and build the C++ core
         env:
+          CXX: g++-15
           # Persistent, like the uv cache: OpenSSL is compiled only on the first run.
           CONAN_HOME: ${{ runner.tool_cache }}/conan2
-        run: uv run conan build . -pr:a ./conan.profile --build=missing
+        run: uv sync --locked
 
       - name: Run tests
         # Explicit bash gives `-eo pipefail`, so a pytest failure still fails
@@ -132,7 +128,10 @@ jobs:
       - name: Install Python
         run: uv python install  # reads .python-version
 
-      - name: Install dependencies
+      - name: Install dependencies and build the C++ core
+        env:
+          CXX: g++-15
+          CONAN_HOME: ${{ runner.tool_cache }}/conan2
         run: uv sync --locked
 
       - name: Run benchmarks

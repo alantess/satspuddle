@@ -49,9 +49,9 @@ from uuid import uuid4
 import polars as pl
 import psutil
 
-from btc.block.block import Block
-from btc.utils.encoding import hash_to_hex
-from btc.utils.log import get_logger, log_error
+from satspuddle.block.block import Block
+from satspuddle.utils.encoding import hash_to_hex
+from satspuddle.utils.log import get_logger, log_error
 
 __all__ = [
     "KEYS",

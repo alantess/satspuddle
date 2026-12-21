@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace btc {
+namespace satspuddle {
 
 using Int64Column = std::vector<std::int64_t>;
 
@@ -80,4 +80,4 @@ private:
   std::vector<RefusedHeight> refused_;
 };
 
-} // namespace btc
+} // namespace satspuddle

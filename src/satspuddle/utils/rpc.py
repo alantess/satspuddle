@@ -31,7 +31,7 @@ from typing import Any, Self
 import anyio
 import httpx
 
-from btc.utils.log import get_logger, log_error
+from satspuddle.utils.log import get_logger, log_error
 
 log = get_logger("btc_rpc")
 

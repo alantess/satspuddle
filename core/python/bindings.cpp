@@ -31,7 +31,7 @@ namespace {
 
 constexpr unsigned kDefaultMaxThreads = 16;
 
-btc::Bytes to_bytes(const nb::bytes &data) {
+satspuddle::Bytes to_bytes(const nb::bytes &data) {
   return {static_cast<const std::uint8_t *>(data.data()), data.size()};
 }
 
@@ -64,7 +64,8 @@ template <typename Struct> void free_struct(void *pointer) noexcept {
 }
 
 // The Arrow PyCapsule interface: what pl.DataFrame(table) calls.
-nb::tuple arrow_c_array(const btc::ArrowTable &table, const nb::object &) {
+nb::tuple arrow_c_array(const satspuddle::ArrowTable &table,
+                        const nb::object &) {
   auto *schema = new ArrowSchema{};
   const nb::capsule schema_capsule(schema, "arrow_schema",
                                    free_struct<ArrowSchema>);
@@ -75,27 +76,28 @@ nb::tuple arrow_c_array(const btc::ArrowTable &table, const nb::object &) {
   return nb::make_tuple(schema_capsule, array_capsule);
 }
 
-std::vector<std::pair<int, std::string>> refused(const btc::Batch &batch) {
+std::vector<std::pair<int, std::string>>
+refused(const satspuddle::Batch &batch) {
   std::vector<std::pair<int, std::string>> result;
-  for (const btc::RefusedHeight &refused : batch.refused)
+  for (const satspuddle::RefusedHeight &refused : batch.refused)
     result.emplace_back(refused.height, refused.reason);
   return result;
 }
 
 // Builds the pipeline in the memory that nanobind set aside for it.
-void init_pipeline(btc::BlockPipeline *self,
+void init_pipeline(satspuddle::BlockPipeline *self,
                    const std::filesystem::path &blocks_dir,
                    const std::vector<int> &heights,
                    std::optional<unsigned> threads, int min_depth) {
   const unsigned count = threads.value_or(
       std::clamp(std::thread::hardware_concurrency(), 1u, kDefaultMaxThreads));
   const nb::gil_scoped_release release; // other Python threads run meanwhile
-  new (self)
-      btc::BlockPipeline(blocks_dir, heights, count, min_depth, check_signals);
+  new (self) satspuddle::BlockPipeline(blocks_dir, heights, count, min_depth,
+                                       check_signals);
 }
 
-btc::Batch next_batch(btc::BlockPipeline &pipeline) {
-  std::optional<btc::Batch> batch;
+satspuddle::Batch next_batch(satspuddle::BlockPipeline &pipeline) {
+  std::optional<satspuddle::Batch> batch;
   {
     const nb::gil_scoped_release release;
     batch = pipeline.next(check_signals);
@@ -105,19 +107,19 @@ btc::Batch next_batch(btc::BlockPipeline &pipeline) {
   return *std::move(batch);
 }
 
-btc::Batch block_batch(const nb::bytes &raw, const nb::bytes &undo,
-                       int height) {
-  btc::Block block;
-  btc::parse_block(to_bytes(raw), block);
+satspuddle::Batch block_batch(const nb::bytes &raw, const nb::bytes &undo,
+                              int height) {
+  satspuddle::Block block;
+  satspuddle::parse_block(to_bytes(raw), block);
   if (block.transactions.size() > 1)
-    btc::apply_undo(to_bytes(undo), block);
-  btc::BatchBuilder builder(block.transactions.size());
+    satspuddle::apply_undo(to_bytes(undo), block);
+  satspuddle::BatchBuilder builder(block.transactions.size());
   builder.add(height, block);
   return std::move(builder).finish();
 }
 
 nb::bytes double_sha256(const nb::bytes &data) {
-  const btc::Hash256 hash = btc::double_sha256(to_bytes(data));
+  const satspuddle::Hash256 hash = satspuddle::double_sha256(to_bytes(data));
   return nb::bytes(hash.data(), hash.size());
 }
 
@@ -128,27 +130,27 @@ NB_MODULE(satspuddle_core, m) {
   m.doc() = "Reads Bitcoin Core's block files into Arrow tables.";
   nb::register_exception_translator(translate_system_error);
 
-  nb::class_<btc::ArrowTable>(m, "ArrowTable")
-      .def("__len__", &btc::ArrowTable::rows)
+  nb::class_<satspuddle::ArrowTable>(m, "ArrowTable")
+      .def("__len__", &satspuddle::ArrowTable::rows)
       .def("__arrow_c_array__", arrow_c_array,
            nb::arg("requested_schema") = nb::none());
 
-  nb::class_<btc::Batch>(m, "Batch")
-      .def_ro("blocks", &btc::Batch::blocks)
-      .def_ro("tx_fees", &btc::Batch::tx_fees)
-      .def_ro("block_fees", &btc::Batch::block_fees)
+  nb::class_<satspuddle::Batch>(m, "Batch")
+      .def_ro("blocks", &satspuddle::Batch::blocks)
+      .def_ro("tx_fees", &satspuddle::Batch::tx_fees)
+      .def_ro("block_fees", &satspuddle::Batch::block_fees)
       .def_prop_ro("refused", refused);
 
-  nb::class_<btc::BlockPipeline>(m, "BlockPipeline")
+  nb::class_<satspuddle::BlockPipeline>(m, "BlockPipeline")
       .def("__init__", init_pipeline, nb::arg("blocks_dir"), nb::arg("heights"),
            nb::kw_only(), nb::arg("threads") = nb::none(),
            nb::arg("min_depth") = 6)
       .def("__iter__", [](nb::object self) { return self; })
       .def("__next__", next_batch)
-      .def("close", &btc::BlockPipeline::close,
+      .def("close", &satspuddle::BlockPipeline::close,
            nb::call_guard<nb::gil_scoped_release>())
       .def("__enter__", [](nb::object self) { return self; })
-      .def("__exit__", [](btc::BlockPipeline &self, const nb::args &) {
+      .def("__exit__", [](satspuddle::BlockPipeline &self, const nb::args &) {
         const nb::gil_scoped_release release;
         self.close();
       });

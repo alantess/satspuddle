@@ -49,7 +49,7 @@ struct ArrowArray {
 
 #endif // ARROW_C_DATA_INTERFACE
 
-namespace btc {
+namespace satspuddle {
 
 // One column: pointers to values that the table's owner keeps alive.
 struct ArrowColumn {
@@ -80,4 +80,4 @@ private:
   ArrowColumn root_; // the table itself: its children are the columns
 };
 
-} // namespace btc
+} // namespace satspuddle

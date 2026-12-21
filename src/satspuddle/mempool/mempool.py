@@ -21,10 +21,10 @@ from itertools import accumulate
 from operator import attrgetter
 from typing import Any, Self
 
-from btc.block.fees import PERCENTILES, weighted_percentiles
-from btc.tx.constants import WITNESS_SCALE_FACTOR
-from btc.utils.helpers import btc_to_sats
-from btc.utils.rpc import AsyncBitcoinRPC
+from satspuddle.block.fees import PERCENTILES, weighted_percentiles
+from satspuddle.tx.constants import WITNESS_SCALE_FACTOR
+from satspuddle.utils.helpers import btc_to_sats
+from satspuddle.utils.rpc import AsyncBitcoinRPC
 
 __all__ = [
     "FEERATE_LEVELS",

@@ -19,18 +19,18 @@ Typical usage example:
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
-from btc.block.block import Block
-from btc.mempool.mempool import (
+from satspuddle.block.block import Block
+from satspuddle.mempool.mempool import (
     MempoolEntry,
     MempoolExit,
     MempoolStats,
     fetch_mempool,
     mempool_stats,
 )
-from btc.utils.encoding import hash_to_hex
-from btc.utils.log import get_logger
-from btc.utils.rpc import AsyncBitcoinRPC, RPCError
-from btc.utils.zmq_client import SequenceEvent, SequenceLabel, Topic, ZMQSubscriber
+from satspuddle.utils.encoding import hash_to_hex
+from satspuddle.utils.log import get_logger
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCError
+from satspuddle.utils.zmq_client import SequenceEvent, SequenceLabel, Topic, ZMQSubscriber
 
 __all__ = ["BlockUpdate", "MempoolTracker"]
 

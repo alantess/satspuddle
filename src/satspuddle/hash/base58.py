@@ -11,7 +11,7 @@ Typical usage example:
 
 from typing import Final
 
-from btc.hash.hashes import double_sha256
+from satspuddle.hash.hashes import double_sha256
 
 __all__ = ["BASE58_ALPHABET", "decode", "decode_checksum", "encode", "encode_checksum"]
 

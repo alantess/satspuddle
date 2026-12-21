@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace btc {
+namespace satspuddle {
 using XorKey = std::array<std::uint8_t, 8>;
 using Poll = std::function<void()>; // calls about every 100 ms while waiting
 
@@ -76,4 +76,4 @@ private:
   std::map<std::uint32_t, std::vector<Record>> undo_records_;
 };
 
-} // namespace btc
+} // namespace satspuddle

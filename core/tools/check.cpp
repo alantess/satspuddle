@@ -4,13 +4,13 @@
 //   check BLOCKS_DIR FIRST_HEIGHT COUNT [THREADS] [MIN_DEPTH]
 // Exits with 1 if a block was refused or the run failed.
 //
-// From core/:
-//   uv run cmake --build build --target check
-//   build/tools/check ~/.bitcoin/blocks 840000 1000
+// From the repository root (the first command only once):
+//   uv run cmake -S core -B build/dev -G Ninja
+//   uv run cmake --build build/dev --target check
+//   build/dev/tools/check ~/.bitcoin/blocks 840000 1000
 // With a sanitizer (address,undefined or thread), in a build folder of its own;
 // the first command is one line:
-//   uv run cmake -S . -B build/sanitizer -G Ninja -DCMAKE_BUILD_TYPE=Release
-//     -DCMAKE_TOOLCHAIN_FILE=build/conan/conan_toolchain.cmake
+//   uv run cmake -S core -B build/sanitizer -G Ninja
 //     -DCMAKE_CXX_FLAGS="-g -fsanitize=address,undefined"
 //   uv run cmake --build build/sanitizer --target check
 #include "arrow/arrow.hpp"
@@ -48,7 +48,8 @@ double seconds_since(Clock::time_point start) {
 
 // Adds up one Int64 column. It reads the table the way Polars does, through
 // the exported Arrow structs, so that path runs here too.
-std::int64_t sum_column(const btc::ArrowTable &table, std::string_view name) {
+std::int64_t sum_column(const satspuddle::ArrowTable &table,
+                        std::string_view name) {
   ArrowSchema schema;
   ArrowArray array;
   table.export_to(schema, array);
@@ -95,13 +96,13 @@ int main(int argc, char **argv) try {
   std::iota(heights.begin(), heights.end(), first);
 
   auto start = Clock::now();
-  btc::BlockPipeline pipeline(dir, heights, threads, min_depth, nullptr);
+  satspuddle::BlockPipeline pipeline(dir, heights, threads, min_depth, nullptr);
   const double index_seconds = seconds_since(start);
 
   start = Clock::now();
   std::int64_t blocks = 0, bytes = 0, fee_rows = 0, fees = 0, block_fees = 0;
-  std::vector<btc::RefusedHeight> refused;
-  while (std::optional<btc::Batch> batch = pipeline.next(nullptr)) {
+  std::vector<satspuddle::RefusedHeight> refused;
+  while (std::optional<satspuddle::Batch> batch = pipeline.next(nullptr)) {
     blocks += batch->blocks.rows();
     bytes += sum_column(batch->blocks, "size");
     fee_rows += batch->tx_fees.rows();
@@ -120,7 +121,7 @@ int main(int argc, char **argv) try {
   std::println("loaded       {} blocks, {} MB, {} fee rows, {} sat of fees",
                blocks, bytes / 1'000'000, fee_rows, fees);
   std::println("refused      {}", refused.size());
-  for (const btc::RefusedHeight &entry :
+  for (const satspuddle::RefusedHeight &entry :
        refused | std::views::take(kShownRefusals))
     std::println("  {}", entry.reason);
   if (refused.size() > kShownRefusals)

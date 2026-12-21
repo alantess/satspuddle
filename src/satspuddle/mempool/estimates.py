@@ -20,8 +20,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from btc.utils.helpers import btc_to_sats
-from btc.utils.rpc import AsyncBitcoinRPC, RPCError
+from satspuddle.utils.helpers import btc_to_sats
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCError
 
 __all__ = [
     "ESTIMATES",

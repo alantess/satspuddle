@@ -14,7 +14,7 @@ import anyio
 import httpx
 import pytest
 
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig, RPCError
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCConfig, RPCError
 
 
 def test_max_concurrency_defaults_to_32(monkeypatch):

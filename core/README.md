@@ -11,24 +11,22 @@ Reads blocks and their fees straight from your node's files in C++, and hands th
 ## Prerequisites
 
 - **The node's `blocks` folder on this machine**, readable by your user: mainnet, not pruned. The node can keep running, and RPC, REST and ZMQ can be off.
-- **Linux (x86-64), GCC 15, `make` and `perl`**. `uv` installs the rest: CMake, Ninja and Conan.
+- **The satspuddle package**: it has the core built in.
 
 ## Install and set up
 
-From `core/`:
+`pip install satspuddle` gets it ready to use. In a clone, `uv sync` builds it, and `uv run` rebuilds it whenever a C++ file changed. Building needs [a C++ compiler, `make` and `perl`](../README.md#building-from-source).
 
-```bash
-uv run conan build . -pr:a ./conan.profile --build=missing  # first time, or new dependencies
-uv run cmake --build build                                  # after each C++ change
-```
+How the build works:
 
-Both write the module into `src/btc/`, ready to import: `satspuddle_core.cpython-314-x86_64-linux-gnu.so`.
-
-- To use another compiler or C++ version, edit `conan.profile`.
-- After changing a version in `conanfile.py`, update the pinned versions:
+- `pyproject.toml` hands the build to [scikit-build-core](https://scikit-build-core.readthedocs.io), which runs CMake on `core/`, into `build/cp314-cp314-linux_x86_64/`.
+- CMake runs Conan by itself (`cmake/conan_provider.cmake`), which gets OpenSSL as pinned in `conanfile.py` and `conan.lock`. nanobind comes from PyPI.
+- To use another compiler, set `CXX` before building, e.g. `CXX=g++-15 uv sync`.
+- After changing a version in `conanfile.py`, update the pin, from `core/`:
 
   ```bash
-  uv run conan lock create . -pr:a ./conan.profile --build=missing --lockfile-clean
+  uv run conan lock create . --lockfile="" --lockfile-out conan.lock \
+    -s compiler=gcc -s compiler.version=15 -s compiler.libcxx=libstdc++11 -s compiler.cppstd=23
   ```
 
 ## Run the tests
@@ -40,11 +38,12 @@ uv run pytest tests/test_core.py  # on small made-up block files, no node needed
 scripts/check_core.py             # on your node's real blocks, compared with Python
 ```
 
-To load blocks without Python (for timings, or a run under a sanitizer), from `core/`:
+To load blocks without Python (for timings, or a run under a sanitizer), also from the root folder:
 
 ```bash
-uv run cmake --build build --target check
-build/tools/check ~/.bitcoin/blocks 840000 1000  # folder, first height, count [threads] [min_depth]
+uv run cmake -S core -B build/dev -G Ninja           # once
+uv run cmake --build build/dev --target check
+build/dev/tools/check ~/.bitcoin/blocks 840000 1000  # folder, first height, count [threads] [min_depth]
 ```
 
 ## Use it
@@ -54,7 +53,7 @@ from pathlib import Path
 
 import polars as pl
 
-from btc.satspuddle_core import BlockPipeline
+from satspuddle.satspuddle_core import BlockPipeline
 
 with BlockPipeline(Path.home() / ".bitcoin/blocks", range(840_000, 841_000)) as pipeline:
     for batch in pipeline:  # in height order
@@ -113,3 +112,4 @@ Compared with RPC, REST and ZMQ: [the project's charts](../README.md#performance
 | `pipeline/`       | runs the threads and returns the batches in order           |
 | `python/`         | the Python module                                           |
 | `tools/`          | `check`: loads blocks without Python                        |
+| `cmake/`          | runs Conan from CMake                                       |

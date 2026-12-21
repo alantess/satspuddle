@@ -12,8 +12,8 @@ Typical usage example:
 from collections.abc import Sequence
 from itertools import zip_longest
 
-from btc.hash.hashes import double_sha256
-from btc.utils.constants import HASH_SIZE
+from satspuddle.hash.hashes import double_sha256
+from satspuddle.utils.constants import HASH_SIZE
 
 __all__ = ["compute_merkle_root"]
 

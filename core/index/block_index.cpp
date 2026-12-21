@@ -18,7 +18,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace btc {
+namespace satspuddle {
 namespace {
 
 namespace fs = std::filesystem;
@@ -540,4 +540,4 @@ void BlockIndex::load(int height, Block &out,
   }
 }
 
-} // namespace btc
+} // namespace satspuddle

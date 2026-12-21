@@ -11,7 +11,7 @@ Typical usage example:
 
 from typing import BinaryIO, Final
 
-from btc.utils.helpers import read_exact
+from satspuddle.utils.helpers import read_exact
 
 __all__ = [
     "encode_varint",

@@ -10,7 +10,7 @@
 #include <ranges>
 #include <utility>
 
-namespace btc {
+namespace satspuddle {
 namespace {
 
 constexpr std::int64_t kCoin = 100'000'000;
@@ -396,4 +396,4 @@ BlockFeeStats block_fee_stats(int height, const Block &block) {
   return stats;
 }
 
-} // namespace btc
+} // namespace satspuddle

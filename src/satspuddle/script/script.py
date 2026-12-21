@@ -16,8 +16,8 @@ from collections.abc import Buffer, Iterator, Sequence
 from dataclasses import dataclass
 from typing import BinaryIO, Self
 
-from btc.hash.hashes import hash160, sha256
-from btc.script.constants import (
+from satspuddle.hash.hashes import hash160, sha256
+from satspuddle.script.constants import (
     DEFAULT_MAX_BYTES,
     MAGNITUDE_MASK,
     MAX_OPCODE,
@@ -29,8 +29,8 @@ from btc.script.constants import (
     SIGN_BIT,
     OpCode,
 )
-from btc.script.errors import ScriptError, ScriptErrorCode
-from btc.utils.constants import (
+from satspuddle.script.errors import ScriptError, ScriptErrorCode
+from satspuddle.utils.constants import (
     HASH160_SIZE,
     HASH_SIZE,
     INT32_MAX,
@@ -39,14 +39,14 @@ from btc.utils.constants import (
     INT64_MIN,
     UINT32_RANGE,
 )
-from btc.utils.encoding import (
+from satspuddle.utils.encoding import (
     encode_varint,
     int_to_little_endian,
     little_endian_to_int,
     read_varint,
 )
-from btc.utils.helpers import check_range, check_size, read_exact
-from btc.utils.log import get_logger, log_error
+from satspuddle.utils.helpers import check_range, check_size, read_exact
+from satspuddle.utils.log import get_logger, log_error
 
 __all__ = ["Script", "ScriptNum", "ScriptWitness", "get_op_name", "get_script_op"]
 

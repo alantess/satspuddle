@@ -12,8 +12,8 @@ same. The node sends a block over ZMQ only when one is mined, so the same blocks
 through ZMQSubscriber from another process.
 
 Needs the node's block files on this machine, a node with ``-rest`` for RPC and REST (here or on
-another machine, as the BTC_RPC_* environment says; the charts tell which), and the C++ module built
-as in core/README.md.
+another machine, as the BTC_RPC_* environment says; the charts tell which), and the C++ core,
+which ``uv sync`` builds.
 
 Typical usage example:
 
@@ -42,16 +42,15 @@ import zmq
 from matplotlib.axes import Axes
 from matplotlib.patches import Patch
 
-from btc.block.block import Block
-from btc.block.fees import TxFee
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
-from btc.utils.storage import DataBuffer, Table
-from btc.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
+from satspuddle.block.block import Block
+from satspuddle.block.fees import TxFee
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCConfig
+from satspuddle.utils.storage import DataBuffer, Table
+from satspuddle.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
 
 REPO = Path(__file__).resolve().parent.parent
 DOCS = REPO / "docs"
 RESULTS = DOCS / "block_speed.json"
-CORE = REPO / "core"
 PROCS = THREADS = 16
 MB = 1e6
 
@@ -192,7 +191,7 @@ def drop_cache(blocks_dir: Path) -> None:
 
 def time_core(blocks_dir: Path, heights: range, threads: int) -> dict[str, Timing]:
     """The C++ core, up to Polars tables: always the whole job, fees included."""
-    from btc.satspuddle_core import BlockPipeline  # here: --plot works without it
+    from satspuddle.satspuddle_core import BlockPipeline  # here: --plot works without it
 
     start = time.perf_counter()
     with BlockPipeline(blocks_dir, heights, threads=threads) as pipeline:
@@ -220,8 +219,10 @@ def time_core(blocks_dir: Path, heights: range, threads: int) -> dict[str, Timin
 
 
 def build_stages() -> Path:
-    """Compile core_stages.cpp in the core's build folder, with the same options as the module."""
-    build = CORE / "build"
+    """Compile core_stages.cpp in build/dev, with the same options as the module."""
+    build = REPO / "build/dev"
+    if not (build / "build.ninja").exists():
+        subprocess.run(["cmake", "-S", REPO / "core", "-B", build, "-G", "Ninja"], check=True)
     subprocess.run(["cmake", "--build", build, "--target", "core_stages"], check=True)
     return build / "tools/core_stages"
 
@@ -241,7 +242,7 @@ def time_stages(
 
 def fee_rows(blocks_dir: Path, heights: Sequence[int]) -> dict[int, list[TxFee]]:
     """Each block's fees as Python objects, the way tx_fees returns them."""
-    from btc.satspuddle_core import BlockPipeline
+    from satspuddle.satspuddle_core import BlockPipeline
 
     with BlockPipeline(blocks_dir, heights) as pipeline:
         fees = pl.concat(pl.DataFrame(batch.tx_fees) for batch in pipeline)

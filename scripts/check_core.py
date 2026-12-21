@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run python
-"""Check btc.satspuddle_core on real blocks: its tables must equal the Python code's.
+"""Check satspuddle.satspuddle_core on real blocks: its tables must equal the Python code's.
 
 C++ reads the blocks from the node's files; Python fetches the same ones over REST (the
 node needs ``-rest`` and Core 30 or later) with the usual BTC_RPC_* environment. Heights
@@ -18,11 +18,11 @@ from pathlib import Path
 import anyio
 import polars as pl
 
-from btc.block.block import Block
-from btc.block.fees import block_fee_stats, spent_values, tx_fees
-from btc.satspuddle_core import BlockPipeline
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
-from btc.utils.storage import DataBuffer, Table
+from satspuddle.block.block import Block
+from satspuddle.block.fees import block_fee_stats, spent_values, tx_fees
+from satspuddle.satspuddle_core import BlockPipeline
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCConfig
+from satspuddle.utils.storage import DataBuffer, Table
 
 TABLES = (Table.BLOCKS, Table.TX_FEES, Table.BLOCK_FEES)
 MIN_DEPTH = 10  # stay below the tip, where the chain can still change

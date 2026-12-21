@@ -7,8 +7,8 @@ Typical usage example:
 
 import pytest
 
-from btc.hash import base58
-from btc.hash.hashes import hash160
+from satspuddle.hash import base58
+from satspuddle.hash.hashes import hash160
 
 
 def test_hash160_of_genesis_pubkey():

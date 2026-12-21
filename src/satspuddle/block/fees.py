@@ -19,12 +19,12 @@ from dataclasses import dataclass
 from io import SEEK_CUR, BytesIO
 from typing import Any
 
-from btc.block.block import Block
-from btc.tx.constants import WITNESS_SCALE_FACTOR
-from btc.utils.constants import COIN
-from btc.utils.encoding import little_endian_to_int, read_varint
-from btc.utils.helpers import btc_to_sats, read_exact
-from btc.utils.log import get_logger, log_error
+from satspuddle.block.block import Block
+from satspuddle.tx.constants import WITNESS_SCALE_FACTOR
+from satspuddle.utils.constants import COIN
+from satspuddle.utils.encoding import little_endian_to_int, read_varint
+from satspuddle.utils.helpers import btc_to_sats, read_exact
+from satspuddle.utils.log import get_logger, log_error
 
 __all__ = [
     "BlockFeeStats",

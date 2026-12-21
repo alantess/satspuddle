@@ -15,13 +15,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from random import Random
 
-from btc.block.block import Block, BlockHeader
-from btc.hash.hashes import double_sha256
-from btc.hash.merkle import compute_merkle_root
-from btc.script.script import Script, ScriptWitness
-from btc.tx.transaction import CoinbaseInput, Outpoint, Transaction, TxIn, TxOut
-from btc.utils.constants import COIN
-from btc.utils.encoding import encode_varint
+from satspuddle.block.block import Block, BlockHeader
+from satspuddle.hash.hashes import double_sha256
+from satspuddle.hash.merkle import compute_merkle_root
+from satspuddle.script.script import Script, ScriptWitness
+from satspuddle.tx.transaction import CoinbaseInput, Outpoint, Transaction, TxIn, TxOut
+from satspuddle.utils.constants import COIN
+from satspuddle.utils.encoding import encode_varint
 
 MAGIC = bytes.fromhex("f9beb4d9")  # mainnet
 EASY_BITS = 0x207FFFFF  # about every second nonce is a valid proof of work

@@ -9,20 +9,27 @@ There are two ways to read the node. Pick by where it runs:
 | any machine        | **Python**                     | RPC, REST and ZMQ      | 66 blocks/s, 16 processes  |
 | this machine       | **[C++ core](core/README.md)** | the node's block files | 7,088 blocks/s, 16 threads |
 
-New blocks and the mempool always come through Python.
+Both come in one package, the C++ core built in. New blocks and the mempool always come through Python.
 
 ## Prerequisites
 
-- **[uv](https://docs.astral.sh/uv/)**: installs Python 3.14 and the packages
+- **Linux (x86-64) and Python 3.14**
 - **Bitcoin Core 32 or newer**: a synced mainnet node, not pruned
-- **For the C++ core only**: Linux, GCC 15, `make` and `perl`
+- **Building from source only**: a C++ compiler, `make` and `perl` ([details](#building-from-source))
 
 ## Install and set up
 
-1. Install the project:
+1. Install the package:
 
    ```bash
-   uv sync
+   pip install satspuddle    # or: uv add satspuddle
+   ```
+
+   Or, to work on the code, clone it and let [uv](https://docs.astral.sh/uv/) build it:
+
+   ```bash
+   git clone https://github.com/alantess/satspuddle && cd satspuddle
+   uv sync                   # builds the C++ core: minutes the first time, seconds after
    ```
 
 2. Add this to the node's `bitcoin.conf` and restart the node:
@@ -38,8 +45,6 @@ New blocks and the mempool always come through Python.
    ```
 
 3. Node on this machine? Nothing else to set, the defaults find it. Otherwise, see the next section.
-
-4. Want the C++ core? [Build it](core/README.md#install-and-set-up).
 
 ### Node on another machine
 
@@ -71,26 +76,53 @@ Only do this on a network you trust: nothing is encrypted, and REST and ZMQ ask 
 | `BTC_RPC_MAX_CONCURRENCY`                                                    | `32`                                 | most calls sent at once; keep it under the node's limit (80 by default) |
 | `BTC_ZMQ_RAWBLOCK`, `BTC_ZMQ_RAWTX`, `BTC_ZMQ_HASHBLOCK`, `BTC_ZMQ_SEQUENCE` | `tcp://<BTC_RPC_HOST>:28332`–`28335` | where the ZMQ notifications come from                                   |
 
+### Building from source
+
+pip builds the package itself when there is no wheel for your system, and `uv sync` always does. That needs:
+
+| What            | Version                  | Where it comes from                                              |
+| --------------- | ------------------------ | ---------------------------------------------------------------- |
+| C++ compiler    | GCC 14 or newer (C++23)  | your system; pick one with `CXX`, e.g. `CXX=g++-15`              |
+| `make`, `perl`  | any                      | your system; they build OpenSSL                                  |
+| CMake, Ninja    | CMake 3.30 or newer      | PyPI, during the build                                           |
+| Conan, nanobind | Conan 2.35, nanobind 3.1 | PyPI, during the build                                           |
+| OpenSSL         | 3.5, for SHA-256         | Conan builds it once (a few minutes) and keeps it in `~/.conan2` |
+
 ## Run the tests
+
+From a clone:
 
 ```bash
 uv run pytest           # the live tests fail without the node
 uv run ruff format .    # format the code, as CI checks
 ```
 
-The C++ core's tests are skipped until you build it.
+`uv run` rebuilds the C++ core first if a C++ file changed.
+
+## Release
+
+1. Raise `version` in `pyproject.toml` and commit.
+2. Tag it and push the tag:
+
+   ```bash
+   git tag v0.2.0 && git push origin v0.2.0
+   ```
+
+   The [Release workflow](.github/workflows/release.yml) builds the Linux wheel (C++ core inside) and the source package, tests the wheel, and publishes both to PyPI.
+
+Once, before the first release: on PyPI, add a trusted publisher for this repository, with workflow `release.yml` and environment `pypi`.
 
 ## Use it
 
-| I want to…                                                                        | Go to                                              |
-| --------------------------------------------------------------------------------- | -------------------------------------------------- |
-| store blocks, fees, the mempool and fee estimates on disk, and query them offline | [examples/](examples/README.md): `store_blocks.py` |
-| see live transactions and blocks, or look one up                                  | [examples/](examples/README.md): `examples.py`     |
-| load thousands of blocks into memory, fast                                        | [core/](core/README.md): the C++ core              |
-| watch the mempool in the terminal, or check the C++ core                          | [scripts/](scripts/README.md)                      |
-| read and build Bitcoin scripts                                                    | [src/btc/script/](src/btc/script/README.md)        |
+| I want to…                                                                        | Go to                                                     |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| store blocks, fees, the mempool and fee estimates on disk, and query them offline | [examples/](examples/README.md): `store_blocks.py`        |
+| see live transactions and blocks, or look one up                                  | [examples/](examples/README.md): `examples.py`            |
+| load thousands of blocks into memory, fast                                        | [core/](core/README.md): the C++ core                     |
+| watch the mempool in the terminal, or check the C++ core                          | [scripts/](scripts/README.md)                             |
+| read and build Bitcoin scripts                                                    | [src/satspuddle/script/](src/satspuddle/script/README.md) |
 
-For your own code, most modules in `src/btc/` start with a short usage example.
+For your own code, `import satspuddle`: most of its modules start with a short usage example, and the C++ core is `satspuddle.satspuddle_core`.
 
 ## Performance
 

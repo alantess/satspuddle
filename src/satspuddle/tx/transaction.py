@@ -15,9 +15,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from btc.hash.hashes import double_sha256
-from btc.script.script import Script, ScriptWitness
-from btc.tx.constants import (
+from satspuddle.hash.hashes import double_sha256
+from satspuddle.script.script import Script, ScriptWitness
+from satspuddle.tx.constants import (
     COINBASE_SCRIPT_MAX_SIZE,
     COINBASE_SCRIPT_MIN_SIZE,
     NULL_OUTPOINT_INDEX,
@@ -27,10 +27,10 @@ from btc.tx.constants import (
     SEQUENCE_FINAL,
     WITNESS_SCALE_FACTOR,
 )
-from btc.utils.constants import HASH_SIZE, INT32_RANGE, INT64_RANGE, UINT32_RANGE
-from btc.utils.encoding import encode_varint, hash_to_hex, int_to_little_endian
-from btc.utils.helpers import check_range, check_size
-from btc.utils.log import get_logger, log_error
+from satspuddle.utils.constants import HASH_SIZE, INT32_RANGE, INT64_RANGE, UINT32_RANGE
+from satspuddle.utils.encoding import encode_varint, hash_to_hex, int_to_little_endian
+from satspuddle.utils.helpers import check_range, check_size
+from satspuddle.utils.log import get_logger, log_error
 
 __all__ = ["CoinbaseInput", "Outpoint", "Transaction", "TxIn", "TxOut"]
 

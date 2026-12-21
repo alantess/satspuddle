@@ -38,16 +38,16 @@ import psutil
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn
 from rich.table import Table as TextTable
 
-from btc.block.block import BlockHeader
-from btc.block.constants import HEADER_SIZE
-from btc.script.script import Script
-from btc.tx.fetch import get_parsed_transaction, prev_outputs
-from btc.tx.parser import parse_transaction
-from btc.tx.transaction import Transaction, TxOut
-from btc.utils.log import console
-from btc.utils.rpc import AsyncBitcoinRPC, RPCConfig
-from btc.utils.storage import Table
-from btc.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
+from satspuddle.block.block import BlockHeader
+from satspuddle.block.constants import HEADER_SIZE
+from satspuddle.script.script import Script
+from satspuddle.tx.fetch import get_parsed_transaction, prev_outputs
+from satspuddle.tx.parser import parse_transaction
+from satspuddle.tx.transaction import Transaction, TxOut
+from satspuddle.utils.log import console
+from satspuddle.utils.rpc import AsyncBitcoinRPC, RPCConfig
+from satspuddle.utils.storage import Table
+from satspuddle.utils.zmq_client import Topic, ZMQConfig, ZMQSubscriber
 
 CORE_TABLES = (Table.BLOCKS, Table.TX_FEES, Table.BLOCK_FEES)
 MIN_FREE = 4 * 2**30  # core stops loading when the machine has less memory than this left
@@ -191,7 +191,7 @@ def cpu_time() -> float:
 
 def load_core(blocks_dir: Path, heights: range, threads: int) -> Loaded:
     """Load a block range with the C++ core, with a progress bar."""
-    from btc.satspuddle_core import BlockPipeline  # here: the other examples work without it
+    from satspuddle.satspuddle_core import BlockPipeline  # here: the other examples work without it
 
     parts: dict[Table, list[pl.DataFrame]] = {table: [] for table in CORE_TABLES}
     refused: list[tuple[int, str]] = []
@@ -227,7 +227,7 @@ def load_core(blocks_dir: Path, heights: range, threads: int) -> Loaded:
 
 
 def save_tables(tables: dict[Table, pl.DataFrame], root: Path) -> tuple[int, float]:
-    """Write one file per table, as btc.utils.storage lays them out; returns bytes and seconds."""
+    """Write one file per table, as satspuddle.utils.storage lays them out; returns bytes and seconds."""
     size = 0
     start = time.perf_counter()
     for table, frame in tables.items():
@@ -396,7 +396,7 @@ def run_core() -> None:
 
     if root := input("\nSave the tables in this folder [don't keep them]: ").strip():
         written, write_seconds = save_tables(loaded.tables, Path(root).expanduser())
-        print(f"Saved. Read them with btc.utils.storage.load_blocks({root!r}).")
+        print(f"Saved. Read them with satspuddle.utils.storage.load_blocks({root!r}).")
     else:  # still write them once, to measure the drive
         scratch = Path(__file__).parent / "data"  # gitignored; /tmp may be in memory
         scratch.mkdir(exist_ok=True)
